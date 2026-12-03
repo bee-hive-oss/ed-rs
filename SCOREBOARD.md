@@ -52,6 +52,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-03 15:08 | `8e7b1a1` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.6% | 64.9% | PR #216 merged Dec 3: Use the LINES environment variable for the initial z window |
 | 2026-12-03 15:14 | `448b445` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.6% | 64.9% | PR #217 merged Dec 3: Add the LINES note and See also regex(7) to --help |
 | 2026-12-03 15:20 | `6730f7f` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.6% | 64.9% | PR #218 merged Dec 3: README fixes before going public: CI wording, harness example, and file map |
+| 2026-12-03 15:25 | `eb9fe16` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.6% | 64.9% | PR #219 merged Dec 3: Drop the internal CI tool name from the Cargo.toml description |
 
 ## Upstream C bugs fixed
 
