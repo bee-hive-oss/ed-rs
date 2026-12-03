@@ -6,11 +6,24 @@ mod io;
 mod regex;
 
 fn main() {
-    let code = apply(cli::parse_args(std::env::args()));
+    let code = apply(cli::parse_args(program_args()));
     // `process::exit` skips flushing Rust's stdio buffers.
     let _ = std::io::Write::flush(&mut std::io::stdout());
     let _ = std::io::Write::flush(&mut std::io::stderr());
     std::process::exit(code);
+}
+
+/// Command-line arguments as one char per byte.
+///
+/// `std::env::args` panics when an argument is not UTF-8. GNU ed accepts
+/// any bytes, so each `args_os` value is decoded with [`crate::io::bytes::decode`].
+fn program_args() -> Vec<String> {
+    std::env::args_os().map(|arg| arg_from_os(&arg)).collect()
+}
+
+fn arg_from_os(arg: &std::ffi::OsStr) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    crate::io::bytes::decode(arg.as_bytes())
 }
 
 /// Print help, version, or a parse error, and return the process status.
@@ -56,5 +69,13 @@ mod tests {
 
         let missing = cli::parse_args(["ed-rs".to_string(), "-p".to_string()]);
         assert_eq!(apply(missing), 1);
+    }
+
+    #[test]
+    fn argument_bytes_decode_one_char_per_byte() {
+        use std::os::unix::ffi::OsStrExt;
+        let os = std::ffi::OsStr::from_bytes(b"caf\xe9");
+        assert_eq!(arg_from_os(os), "caf\u{e9}");
+        assert_eq!(crate::io::bytes::encode(&arg_from_os(os)), b"caf\xe9");
     }
 }
