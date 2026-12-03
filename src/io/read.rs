@@ -8,6 +8,10 @@ use crate::commands::CommandError;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// When set, [`show_strerror`] writes nothing (GNU ed `quiet`, the `-q` flag).
+pub static QUIET: AtomicBool = AtomicBool::new(false);
 
 /// Binary-file state of the buffer (io.c and buffer.c statics).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -129,14 +133,76 @@ fn split_lines(data: &[u8], strip_cr: bool, already_binary: bool) -> Split {
     Split { lines, total, newline_added, saw_nul }
 }
 
+/// GNU ed `show_strerror`.
+///
+/// Writes nothing when [`QUIET`] is set. Otherwise, when `name` is not
+/// empty, writes the name escaped like GNU `print_escaped` (bytes 32 to 126
+/// as themselves, otherwise a backslash plus an escchar letter or three
+/// octal digits) using [`crate::io::bytes::encode`], then `: `. Then the
+/// system error text without Rust's ` (os error N)` suffix, and a newline.
+pub fn show_strerror(name: &str, err: &std::io::Error, out: &mut dyn std::io::Write) {
+    if QUIET.load(Ordering::Relaxed) {
+        return;
+    }
+    if !name.is_empty() {
+        write_escaped(name, out);
+        let _ = out.write_all(b": ");
+    }
+    let message = system_message(err);
+    let _ = out.write_all(message.as_bytes());
+    let _ = out.write_all(b"\n");
+}
+
+fn write_escaped(name: &str, out: &mut dyn std::io::Write) {
+    for ch in crate::io::bytes::encode(name) {
+        if (32..=126).contains(&ch) {
+            let _ = out.write_all(&[ch]);
+            continue;
+        }
+        let _ = out.write_all(b"\\");
+        let mapped = match ch {
+            0x07 => b'a',
+            0x08 => b'b',
+            0x0c => b'f',
+            b'\n' => b'n',
+            b'\r' => b'r',
+            b'\t' => b't',
+            0x0b => b'v',
+            _ => 0,
+        };
+        if mapped == 0 {
+            let octal = [b'0' + (ch >> 6), b'0' + ((ch >> 3) & 7), b'0' + (ch & 7)];
+            let _ = out.write_all(&octal);
+        } else {
+            let _ = out.write_all(&[mapped]);
+        }
+    }
+}
+
+/// `err`'s display text with the ` (os error N)` suffix removed.
+fn system_message(err: &std::io::Error) -> String {
+    let text = err.to_string();
+    match text.rfind(" (os error ") {
+        Some(start) if text.ends_with(')') => text[..start].to_string(),
+        _ => text,
+    }
+}
+
 fn load_bytes(name: &str, modified: bool) -> Result<(Vec<u8>, bool), CommandError> {
     let open_err = CommandError::Message("Cannot open input file");
     if let Some(cmd) = name.strip_prefix('!') {
-        return Ok((crate::io::shell::shell_read(cmd).map_err(|_| open_err)?, false));
+        return Ok((
+            crate::io::shell::shell_read(cmd).map_err(|_| open_err)?,
+            false,
+        ));
     }
     let to_path: fn(&str) -> PathBuf = crate::io::bytes::to_path;
     let path = to_path(name);
-    let (mut file, read_only) = match std::fs::OpenOptions::new().read(true).write(true).open(&path) {
+    let (mut file, read_only) = match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&path)
+    {
         Ok(file) => (file, false),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(open_err),
         Err(_) => (File::open(&path).map_err(|_| open_err)?, !modified),
@@ -145,4 +211,51 @@ fn load_bytes(name: &str, modified: bool) -> Result<(Vec<u8>, bool), CommandErro
     file.read_to_end(&mut data)
         .map_err(|_| CommandError::Message("Cannot read input file"))?;
     Ok((data, read_only))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{show_strerror, QUIET};
+    use std::sync::atomic::Ordering;
+
+    fn not_found() -> std::io::Error {
+        std::io::Error::from_raw_os_error(2)
+    }
+
+    #[test]
+    fn not_found_names_the_file_and_the_system_error() {
+        let prev = QUIET.swap(false, Ordering::SeqCst);
+        let mut out = Vec::new();
+        show_strerror("nonexist", &not_found(), &mut out);
+        QUIET.store(prev, Ordering::SeqCst);
+        assert_eq!(out, b"nonexist: No such file or directory\n");
+    }
+
+    #[test]
+    fn high_byte_in_the_name_is_its_own_octal() {
+        let prev = QUIET.swap(false, Ordering::SeqCst);
+        let mut out = Vec::new();
+        let name = crate::io::bytes::decode(b"caf\xe9");
+        show_strerror(&name, &not_found(), &mut out);
+        QUIET.store(prev, Ordering::SeqCst);
+        assert_eq!(out, b"caf\\351: No such file or directory\n");
+    }
+
+    #[test]
+    fn empty_name_is_only_the_system_error() {
+        let prev = QUIET.swap(false, Ordering::SeqCst);
+        let mut out = Vec::new();
+        show_strerror("", &not_found(), &mut out);
+        QUIET.store(prev, Ordering::SeqCst);
+        assert_eq!(out, b"No such file or directory\n");
+    }
+
+    #[test]
+    fn quiet_writes_nothing() {
+        let prev = QUIET.swap(true, Ordering::SeqCst);
+        let mut out = Vec::new();
+        show_strerror("nonexist", &not_found(), &mut out);
+        QUIET.store(prev, Ordering::SeqCst);
+        assert!(out.is_empty());
+    }
 }
