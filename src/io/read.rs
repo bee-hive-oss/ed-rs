@@ -204,12 +204,23 @@ fn load_bytes(name: &str, modified: bool) -> Result<(Vec<u8>, bool), CommandErro
         .open(&path)
     {
         Ok(file) => (file, false),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(open_err),
-        Err(_) => (File::open(&path).map_err(|_| open_err)?, !modified),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            show_strerror(name, &err, &mut std::io::stderr());
+            return Err(open_err);
+        }
+        Err(_) => match File::open(&path) {
+            Ok(file) => (file, !modified),
+            Err(err) => {
+                show_strerror(name, &err, &mut std::io::stderr());
+                return Err(open_err);
+            }
+        },
     };
     let mut data = Vec::new();
-    file.read_to_end(&mut data)
-        .map_err(|_| CommandError::Message("Cannot read input file"))?;
+    file.read_to_end(&mut data).map_err(|err| {
+        show_strerror(name, &err, &mut std::io::stderr());
+        CommandError::Message("Cannot read input file")
+    })?;
     Ok((data, read_only))
 }
 
