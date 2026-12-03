@@ -45,6 +45,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-03 14:26 | `182e651` | 129 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.7% | 66.2% | PR #209 merged Dec 3: Print raw bytes, not their UTF-8 form, in f output |
 | 2026-12-03 14:32 | `65c1e5a` | 130 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.8% | 66.2% | PR #210 merged Dec 3: Do not panic on a file name argument that is not UTF-8 |
 | 2026-12-03 14:38 | `252d7af` | 134 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.9% | 66.2% | PR #211 merged Dec 3: Add the show_strerror helper and quiet flag for file errors (groundwork) |
+| 2026-12-03 14:44 | `942d015` | 135 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.9% | 66.2% | PR #212 merged Dec 3: Set the file-error quiet flag from -q at start-up |
 
 ## Upstream C bugs fixed
 
