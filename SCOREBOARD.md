@@ -43,6 +43,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-11-26 19:00 | `c9c29e0` | 127 pass | clean | green | 20/20 | 243/243 | 84.2% | 67.4% | 79.7% | 66.2% | Yardstick text moved to GNU ed 1.22.6. Coverage figures carried from `992e33d` (no code change). |
 | 2026-11-27 13:12 | `dceea4c` | 127 pass | clean | green | 20/20 | 243/243 | 84.2% | 67.4% | 79.7% | 66.2% | PR #190 merged Nov 27: Move the ed-rs yardstick from GNU ed 1.22.4 to 1.22.6 |
 | 2026-12-03 14:26 | `182e651` | 129 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.7% | 66.2% | PR #209 merged Dec 3: Print raw bytes, not their UTF-8 form, in f output |
+| 2026-12-03 14:32 | `65c1e5a` | 130 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.8% | 66.2% | PR #210 merged Dec 3: Do not panic on a file name argument that is not UTF-8 |
 
 ## Upstream C bugs fixed
 
