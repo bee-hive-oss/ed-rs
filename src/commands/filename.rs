@@ -66,7 +66,9 @@ pub fn command_f(
 /// The C function stops at a NUL because its argument is a C string; a Rust
 /// string ends at its length, so every byte here is visited.
 fn print_escaped(s: &str, out: &mut dyn Write) -> Result<(), CommandError> {
-    for &ch in s.as_bytes() {
+    // One char per byte. `as_bytes` would escape the UTF-8 form of a
+    // byte above 127 instead of the byte itself.
+    for &ch in &crate::io::bytes::encode(s) {
         if (0x20..0x7f).contains(&ch) {
             out.write_all(&[ch])?;
         } else {
@@ -161,10 +163,16 @@ mod tests {
         let name = "A\u{7}\u{8}\u{c}\r\t\u{b}\u{1}\u{1f} ~\u{7f}C\\D café";
         let (result, text, filename) = run(name, "", false);
         assert!(result.is_ok());
-        assert_eq!(
-            text,
-            "A\\a\\b\\f\\r\\t\\v\\001\\037 ~\\177C\\D caf\\303\\251\n"
-        );
+        assert_eq!(text, "A\\a\\b\\f\\r\\t\\v\\001\\037 ~\\177C\\D caf\\351\n");
+        assert_eq!(filename, name);
+    }
+
+    #[test]
+    fn escapes_byte_0xef_as_its_own_octal() {
+        let name = "na\u{ef}me";
+        let (result, text, filename) = run(name, "", false);
+        assert!(result.is_ok());
+        assert_eq!(text, "na\\357me\n");
         assert_eq!(filename, name);
     }
 
