@@ -49,6 +49,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-03 14:50 | `dc93a3d` | 135 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.4% | 66.1% | PR #213 merged Dec 3: Print the system error for a file that cannot be read (r, e, and the start-up file) |
 | 2026-12-03 14:56 | `a6fbffd` | 135 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.3% | 66.1% | PR #214 merged Dec 3: Print the system error for a file that cannot be written (w and W) |
 | 2026-12-03 15:02 | `2ddab54` | 136 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 79.3% | 66.1% | PR #215 merged Dec 3: Empty the cut buffer when e or E reads a new file |
+| 2026-12-03 15:08 | `8e7b1a1` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.6% | 64.9% | PR #216 merged Dec 3: Use the LINES environment variable for the initial z window |
 
 ## Upstream C bugs fixed
 
