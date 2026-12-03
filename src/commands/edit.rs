@@ -23,6 +23,7 @@ pub fn edit_file(ed: &mut Editor, _isglobal: bool) -> ArmResult {
     super::args::unexpected_command_suffix(ed)?;
     let name = crate::io::getname::get_filename(ed, false)?;
     ed.buffer.load(std::iter::empty::<String>());
+    ed.cut.clear();
     ed.bin = crate::io::read::BinaryState::default();
     if !name.is_empty() && !name.starts_with('!') {
         ed.def_filename.clone_from(&name);
@@ -68,6 +69,23 @@ mod tests {
         assert!(!e.buffer.is_modified());
         assert_eq!(e.def_filename, path.display().to_string());
         assert!(!e.buffer.has_snapshot());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn edit_clears_the_cut_buffer() {
+        let dir = std::env::temp_dir().join(format!("ed-rs-edit-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("g");
+        std::fs::write(&path, b"x\n").unwrap();
+        let mut e = Editor::new(Options::default(), Box::new(std::io::Cursor::new("")));
+        e.buffer.load(["old"]);
+        e.cut = vec!["old".to_string()];
+        e.opts.silent = true;
+        e.cmd = format!(" {}\n", path.display());
+        assert_eq!(edit_file(&mut e, false).unwrap(), Status::Ok);
+        assert!(e.cut.is_empty());
+        assert_eq!(e.buffer.lines(), ["x".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }
