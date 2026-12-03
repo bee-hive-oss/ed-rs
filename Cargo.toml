@@ -3,6 +3,6 @@ name = "ed-rs"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Clean-room Rust port of GNU ed, byte-for-byte verified by Honeypot CI"
+description = "Clean-room Rust port of GNU ed, byte-for-byte verified against GNU ed"
 
 [dependencies]
