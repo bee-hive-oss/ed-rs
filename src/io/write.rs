@@ -56,11 +56,18 @@ pub fn write_file(
             .truncate(!append)
             .append(append)
             .open(to_path(name))
-            .map_err(|_| CommandError::Message("Cannot open output file"))?;
-        file.write_all(&bytes)
-            .map_err(|_| CommandError::Message("Cannot write file"))?;
-        file.flush()
-            .map_err(|_| CommandError::Message("Cannot close output file"))?;
+            .map_err(|err| {
+                crate::io::read::show_strerror(name, &err, &mut std::io::stderr());
+                CommandError::Message("Cannot open output file")
+            })?;
+        file.write_all(&bytes).map_err(|err| {
+            crate::io::read::show_strerror(name, &err, &mut std::io::stderr());
+            CommandError::Message("Cannot write file")
+        })?;
+        file.flush().map_err(|err| {
+            crate::io::read::show_strerror(name, &err, &mut std::io::stderr());
+            CommandError::Message("Cannot close output file")
+        })?;
     }
     if !scripted {
         writeln!(out, "{}", bytes.len()).map_err(|_| CommandError::Message("Cannot write file"))?;
