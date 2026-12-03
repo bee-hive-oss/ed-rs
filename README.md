@@ -1,6 +1,6 @@
 # ed-rs
 
-Clean-room Rust port of GNU `ed`, verified byte-for-byte against GNU `ed` using Honeypot CI.
+Clean-room Rust port of GNU `ed`, verified byte for byte against GNU `ed`.
 
 Credited to **Bee, Grok Bot, and Nori** under **GPL-3.0-or-later**.
 
@@ -18,16 +18,19 @@ The public GitHub history is an email-only mailmap rewrite of the private Forgej
 - X: https://x.com/bee__805
 
 ## Structure (small-file seats)
-- `src/main.rs` — entry point
-- `src/cli.rs` — CLI flags and startup options
-- `src/address.rs` — address and range parser
-- `src/buffer.rs` — line buffer, marks, modified state, undo
-- `src/commands.rs` — command parser and dispatcher
-- `src/regex.rs` — basic regular expression matching and substitution
-- `src/io.rs` — file I/O, shell escapes, prompts, and errors
-- `tests/diff_harness.py` — side-by-side byte-for-byte scoreboard against GNU `ed`
-- `tests/gnu_ed_testsuite/` — official GNU `ed` 1.22.6 testsuite (GPL-2.0-or-later; unmodified)
-- `AGENTS.md` — seat map and contribution rules
+- `src/main.rs` - entry point
+- `src/cli.rs` - CLI flags and startup options
+- `src/address.rs` - address and range parser
+- `src/buffer.rs` - line buffer, marks, modified state, undo
+- `src/commands.rs` - module root for the command parser and dispatcher
+- `src/commands/` - command arms
+- `src/regex.rs` - module root for regular expressions
+- `src/regex/` - basic regular expression matching and substitution
+- `src/io.rs` - module root for file I/O
+- `src/io/` - file I/O, shell escapes, prompts, and errors
+- `tests/diff_harness.py` - side-by-side byte-for-byte scoreboard against GNU `ed`
+- `tests/gnu_ed_testsuite/` - official GNU `ed` 1.22.6 testsuite (GPL-2.0-or-later; unmodified)
+- `AGENTS.md` - seat map and contribution rules
 
 ## Proofs
 
@@ -43,7 +46,7 @@ If `cargo` is not on `PATH`, `./check.sh` runs the cargo steps in a rootless `po
 You can also run the harnesses directly:
 
 ```sh
-python3 tests/diff_harness.py --ref /usr/bin/ed --cand ./target/release/ed-rs
+python3 tests/diff_harness.py --ref /usr/bin/ed --cand "$PWD/target/release/ed-rs"
 ED_BIN=./target/release/ed-rs tests/run_gnu_testsuite.sh
 tests/run_gnu_testsuite.sh --self-check
 ```
