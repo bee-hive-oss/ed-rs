@@ -40,7 +40,7 @@ pub struct Editor {
     pub warned: bool,
     /// Last shell command, for `!!` (C shcmd).
     pub shell_cmd: String,
-    /// Scroll size set by z (C user_lines). 0 means use the default 22.
+    /// Scroll size set by z (C user_lines). 0 means consult `LINES`, then 22.
     pub user_lines: usize,
     /// Current command buffer, always ending in a newline (C ibuf).
     pub cmd: String,
@@ -149,19 +149,65 @@ impl Editor {
             .flatten()
     }
 
-    /// Scroll size for z (C window_lines): `user_lines` when set, else 22.
+    /// Scroll size for z (C `window_lines`).
+    ///
+    /// `user_lines` when it is set. Otherwise `LINES`, parsed like `strtol`
+    /// base 10: leading blanks and a sign are allowed, at least one digit is
+    /// required, trailing text is ignored, and the value must be in
+    /// `1..=i32::MAX`. Anything else is the default 22. The terminal size
+    /// (`TIOCGWINSZ`) is not consulted.
     pub fn window_lines(&self) -> usize {
         if self.user_lines > 0 {
-            self.user_lines
-        } else {
-            22
+            return self.user_lines;
         }
+        std::env::var_os("LINES").map_or(22, |value| {
+            use std::os::unix::ffi::OsStrExt;
+            parse_lines(value.as_bytes()).unwrap_or(22)
+        })
     }
 
     /// Column width for list mode (C window_columns).
     pub fn window_columns(&self) -> usize {
         76
     }
+}
+
+/// `LINES` as GNU `strtol` base 10. `None` when it is not a whole number in
+/// `1..=i32::MAX` (leading blanks and one sign allowed, trailing text ignored).
+fn parse_lines(bytes: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    while i < bytes.len() && is_c_space(bytes[i]) {
+        i += 1;
+    }
+    if i >= bytes.len() {
+        return None;
+    }
+    let neg = if bytes[i] == b'+' || bytes[i] == b'-' {
+        let negative = bytes[i] == b'-';
+        i += 1;
+        negative
+    } else {
+        false
+    };
+    if i >= bytes.len() || !bytes[i].is_ascii_digit() {
+        return None;
+    }
+    let mut value: i64 = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        let digit = i64::from(bytes[i] - b'0');
+        value = value.checked_mul(10)?.checked_add(digit)?;
+        i += 1;
+    }
+    if neg || value <= 0 || value > i64::from(i32::MAX) {
+        None
+    } else {
+        usize::try_from(value).ok()
+    }
+}
+
+/// C `isspace` in the C locale.
+fn is_c_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
 }
 
 /// Line source for a, i and c. In a global command it takes the next lines
@@ -195,5 +241,44 @@ impl Iterator for InputLines<'_> {
                 .flatten()?;
             Some(line.trim_end_matches('\n').to_string())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_lines, Editor};
+    use crate::cli::Options;
+
+    fn editor() -> Editor {
+        Editor::new(Options::default(), Box::new(std::io::empty()))
+    }
+
+    #[test]
+    fn lines_parses_like_strtol() {
+        assert_eq!(parse_lines(b"2"), Some(2));
+        assert_eq!(parse_lines(b"  +22"), Some(22));
+        assert_eq!(parse_lines(b"\t2"), Some(2));
+        assert_eq!(parse_lines(b"22abc"), Some(22));
+        assert_eq!(parse_lines(b"1"), Some(1));
+        assert_eq!(parse_lines(b"2147483647"), Some(2147483647));
+        assert_eq!(parse_lines(b"0"), None);
+        assert_eq!(parse_lines(b"+0"), None);
+        assert_eq!(parse_lines(b"abc"), None);
+        assert_eq!(parse_lines(b""), None);
+        assert_eq!(parse_lines(b"  "), None);
+        assert_eq!(parse_lines(b"-3"), None);
+        assert_eq!(parse_lines(b"+ 2"), None);
+        assert_eq!(parse_lines(b"2147483648"), None);
+        assert_eq!(parse_lines(b"999999999999999999999"), None);
+    }
+
+    #[test]
+    fn user_lines_overrides_lines_and_the_default_is_22() {
+        let mut ed = editor();
+        if std::env::var_os("LINES").is_none() {
+            assert_eq!(ed.window_lines(), 22);
+        }
+        ed.user_lines = 1;
+        assert_eq!(ed.window_lines(), 1);
     }
 }
