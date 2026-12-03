@@ -243,6 +243,8 @@ operand of '-' turns on script mode, the same as -s, and is not a file
 name. Operands after the file name are ignored. Options may be mixed
 with operands; a standalone '--' stops option parsing.
 
+The environment variable LINES sets the initial window size for z.
+
 Options:
   -h, --help                 show this help and exit
   -V, --version              show the version and exit
@@ -265,6 +267,8 @@ Exit status:
      I/O errors)
   3  internal consistency error (for example a bug) which caused
      ed-rs to panic
+
+See also: regex(7)
 "
     )
 }
@@ -875,6 +879,10 @@ mod tests {
         assert!(help.contains("problems with the input file"));
         assert!(help.contains("internal consistency error"));
         assert!(help.contains("panic"));
+        assert!(help.contains(
+            "The environment variable LINES sets the initial window size for z."
+        ));
+        assert!(help.contains("See also: regex(7)"));
         assert!(!help.contains("Andrew"));
         assert!(!help.contains("Antonio"));
         assert!(!help.contains("bug-ed@gnu.org"));
