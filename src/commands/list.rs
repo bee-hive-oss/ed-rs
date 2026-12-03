@@ -47,7 +47,14 @@ pub fn list_lines(
     // print_line with pf_l. GNU ed sets the current line to each address
     // as it prints, so the line left current is `to`.
     for line in &lines[from - 1..to] {
-        list_line(line.as_bytes(), traditional, window_columns, out)?;
+        // One char per byte. `as_bytes` would list the UTF-8 form of a
+        // byte above 127 instead of the byte itself.
+        list_line(
+            &crate::io::bytes::encode(line),
+            traditional,
+            window_columns,
+            out,
+        )?;
     }
     Ok(to)
 }
@@ -172,7 +179,7 @@ mod tests {
 
     #[test]
     fn non_printable_bytes_are_three_octal_digits() {
-        // U+00FF is the UTF-8 bytes C3 BF, listed one byte at a time.
+        // Each char is one byte. U+00FF is byte 0xff, listed as \377.
         let lines = vec!["\u{0}\u{1}\u{1f}\u{7f}\u{00ff}".to_string()];
         let mut out = Vec::new();
 
@@ -180,8 +187,18 @@ mod tests {
 
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "\\000\\001\\037\\177\\303\\277$\n"
+            "\\000\\001\\037\\177\\377$\n"
         );
+    }
+
+    #[test]
+    fn lists_byte_0xff_as_its_own_octal() {
+        let lines = vec!["a\u{ff}b".to_string()];
+        let mut out = Vec::new();
+
+        list_lines(&lines, 1, 1, false, DEFAULT_WINDOW_COLUMNS, &mut out).unwrap();
+
+        assert_eq!(String::from_utf8(out).unwrap(), "a\\377b$\n");
     }
 
     #[test]
