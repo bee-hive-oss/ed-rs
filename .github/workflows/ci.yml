@@ -42,7 +42,7 @@ jobs:
           set -eu
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends lzip
-          curl -fsSL -o "/tmp/ed-$ED_VERSION.tar.lz" "https://ftp.gnu.org/gnu/ed/ed-$ED_VERSION.tar.lz"
+          curl -fsSL -o "/tmp/ed-$ED_VERSION.tar.lz" "https://ftpmirror.gnu.org/gnu/ed/ed-$ED_VERSION.tar.lz"
           echo "$ED_SHA256  /tmp/ed-$ED_VERSION.tar.lz" | sha256sum -c
           mkdir -p /tmp/ed-build
           tar --lzip -xf "/tmp/ed-$ED_VERSION.tar.lz" -C /tmp/ed-build
@@ -152,7 +152,7 @@ jobs:
         run: |
           set -euo pipefail
           out="$GITHUB_WORKSPACE/cov-out"
-          curl -fsSL -o "/tmp/ed-$ED_VERSION.tar.lz" "https://ftp.gnu.org/gnu/ed/ed-$ED_VERSION.tar.lz"
+          curl -fsSL -o "/tmp/ed-$ED_VERSION.tar.lz" "https://ftpmirror.gnu.org/gnu/ed/ed-$ED_VERSION.tar.lz"
           echo "$ED_SHA256  /tmp/ed-$ED_VERSION.tar.lz" | sha256sum -c
           mkdir -p /tmp/ed-cov
           tar --lzip -xf "/tmp/ed-$ED_VERSION.tar.lz" -C /tmp/ed-cov
