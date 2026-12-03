@@ -28,9 +28,16 @@ fn arg_from_os(arg: &std::ffi::OsStr) -> String {
 
 /// Print help, version, or a parse error, and return the process status.
 /// [`cli::Action::Run`] enters the editor.
+fn store_quiet(quiet: bool) {
+    crate::io::read::QUIET.store(quiet, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn apply(action: cli::Action) -> i32 {
     match action {
-        cli::Action::Run(opts) => commands::run(opts),
+        cli::Action::Run(opts) => {
+            store_quiet(opts.quiet);
+            commands::run(opts)
+        }
         cli::Action::Help(text) => {
             print!("{text}");
             0
@@ -77,5 +84,27 @@ mod tests {
         let os = std::ffi::OsStr::from_bytes(b"caf\xe9");
         assert_eq!(arg_from_os(os), "caf\u{e9}");
         assert_eq!(crate::io::bytes::encode(&arg_from_os(os)), b"caf\xe9");
+    }
+
+    #[test]
+    fn quiet_option_sets_the_file_error_flag() {
+        use std::sync::atomic::Ordering;
+        let prev = crate::io::read::QUIET.load(Ordering::Relaxed);
+
+        let with_q = cli::parse_args(["ed-rs".to_string(), "-q".to_string()]);
+        let cli::Action::Run(opts) = with_q else {
+            panic!("expected run");
+        };
+        store_quiet(opts.quiet);
+        assert!(crate::io::read::QUIET.load(Ordering::Relaxed));
+
+        let plain = cli::parse_args(["ed-rs".to_string()]);
+        let cli::Action::Run(opts) = plain else {
+            panic!("expected run");
+        };
+        store_quiet(opts.quiet);
+        assert!(!crate::io::read::QUIET.load(Ordering::Relaxed));
+
+        crate::io::read::QUIET.store(prev, Ordering::Relaxed);
     }
 }
