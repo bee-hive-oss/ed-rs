@@ -30,4 +30,5 @@ One seat file owns one concern. Edit only the file(s) your ticket names.
 - **NEVER** alter `tests/diff_harness.py` or anything under `tests/gnu_ed_testsuite/` (except that you may add new starter JSON cases under `tests/cases/` when a ticket says to).
 - No `sudo`, no root, no force-push, no `--no-verify`, no history rewrites.
 - **NEVER** use `git worktree`. For each ticket, use a plain `git clone` (not a worktree of another checkout). Worktrees record container paths that host-side tools cannot read.
+- **NEVER** edit `SCOREBOARD.md`. Scoreboard changes come only from Levo's automatic rows (fj-gh-sync `scoreboard.py` after a merge to main). Grok's PRs must not add, edit, or delete scoreboard rows or preamble text.
 - Keep this crate GPL-3.0-or-later, credited to Bee, Grok Bot, and Nori.
