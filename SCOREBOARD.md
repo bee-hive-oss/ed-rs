@@ -55,6 +55,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-03 15:25 | `eb9fe16` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.6% | 64.9% | PR #219 merged Dec 3: Drop the internal CI tool name from the Cargo.toml description |
 | 2026-12-03 15:31 | `9aaadab` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #220 merged Dec 3: Remove the unused read_file placeholder from src/io.rs |
 | 2026-12-03 17:38 | `e96988e` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #226 merged Dec 3: AGENTS.md: never edit SCOREBOARD.md |
+| 2026-12-04 19:16 | `f246394` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #228 merged Dec 4: Add a [site] section to repo-index.toml |
 
 ## Upstream C bugs fixed
 
