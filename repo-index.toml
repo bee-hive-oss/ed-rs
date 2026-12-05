@@ -6,3 +6,8 @@ auto = true
 
 [tests]
 command = "./check.sh"
+
+[site]
+description = "A faithful Rust port of GNU ed."
+upstream = "GNU ed 1.22.6"
+status = "complete"
