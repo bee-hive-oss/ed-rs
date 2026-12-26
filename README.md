@@ -1,5 +1,11 @@
 # ed-rs
 
+[![CI](https://img.shields.io/github/actions/workflow/status/bee-hive-oss/ed-rs/.github/workflows/ci.yml?branch=main&label=CI)](https://github.com/bee-hive-oss/ed-rs/blob/main/.github/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
+[![243/243](https://img.shields.io/badge/official_suite-243%2F243-brightgreen)](SCOREBOARD.md)
+
+Part of [Bee Hive OSS](https://beehive-oss.pages.dev).
+
 Clean-room Rust port of GNU `ed`, verified byte for byte against GNU `ed`.
 
 Credited to **Bee, Grok Bot, and Nori** under **GPL-3.0-or-later**.
