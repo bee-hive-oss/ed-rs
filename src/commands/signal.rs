@@ -92,7 +92,7 @@ pub fn install_handlers() -> bool {
         PIPE_R.store(fds[0], Ordering::SeqCst);
         PIPE_W.store(fds[1], Ordering::SeqCst);
     }
-    install(SIGHUP)
+    install(SIGHUP) && install(SIGINT)
 }
 
 /// True when a hang-up arrived and has not been handled yet.

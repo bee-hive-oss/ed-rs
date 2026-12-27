@@ -122,15 +122,23 @@ fn note_readonly(ed: &mut Editor) {
     }
 }
 
-/// Act on a pending SIGHUP before reading the next command.
+/// Act on a pending SIGHUP or SIGINT before reading the next command.
 ///
 /// SIGHUP saves a modified, non-empty buffer to ed.hup (then $HOME/ed.hup)
-/// and exits, like GNU ed's sighup_handler.
+/// and exits, like GNU ed's sighup_handler. SIGINT prints a newline, ?,
+/// and a newline, sets the last error to Interrupt, and returns to the
+/// command prompt without changing the buffer.
 ///
 /// Returns the exit status when the hang-up ends the process.
 fn handle_signals(ed: &mut Editor) -> Option<i32> {
     if super::signal::take_hangup() {
         return Some(save_on_hangup(ed));
+    }
+    if super::signal::take_interrupt() {
+        println!();
+        println!("?");
+        let _ = io::stdout().flush();
+        ed.errmsg = "Interrupt".to_string();
     }
     None
 }
