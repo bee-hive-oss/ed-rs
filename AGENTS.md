@@ -16,9 +16,12 @@ One seat file owns one concern. Edit only the file(s) your ticket names.
 | `src/cli.rs` | CLI flags and startup options (`-s`, `-p`, `-G`, `-l`, `-v`, `-r`, `-E`, `-h`, `-V`, optional `[FILE]`, and GNU long options) |
 | `src/buffer.rs` | In-memory line buffer (1-indexed lines, current line `.`, last line `$`, marks `a`–`z`, dirty flag, single-level undo snapshot) |
 | `src/address.rs` | POSIX/GNU `ed` address and range parser (`.`, `$`, numbers, `+`/`-`, `,`, `;`, `'x`, relative offsets, ranges) |
-| `src/commands.rs` | Command parser and dispatcher |
-| `src/regex.rs` | Basic regular expression matching and substitution |
-| `src/io.rs` | File I/O, shell escapes, prompts, and errors |
+| `src/commands.rs` | Command parser and dispatcher entry, shared command status and error types, and the module list for `src/commands/` |
+| `src/commands/` | Each `.rs` file under `src/commands/` owns one ed command or one helper |
+| `src/io.rs` | File I/O module root for the helpers under `src/io/` |
+| `src/io/` | File I/O, shell escapes, prompts, and errors, split by concern |
+| `src/regex.rs` | Regular expression module root for the matcher under `src/regex/` |
+| `src/regex/` | Basic and extended regular expression matching and substitution, split by concern |
 
 ## Rules
 
