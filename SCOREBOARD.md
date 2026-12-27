@@ -61,6 +61,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-26 19:48 | `2b7c469` | 142 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #232 merged Dec 26: Save the buffer to ed.hup on SIGHUP, like GNU ed |
 | 2026-12-26 20:07 | `595e992` | 142 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #233 merged Dec 26: Handle SIGINT like GNU ed: print ? and return to the prompt |
 | 2026-12-26 22:57 | `213ab42` | 142 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #234 merged Dec 26: Build GNU ed 1.22.6 from its tarball in the Containerfile |
+| 2026-12-27 08:43 | `33b6dbc` | 142 pass | clean | green | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #235 merged Dec 27: Check the GNU ed version and allow a GNU_ED path in check.sh |
 
 ## Upstream C bugs fixed
 
