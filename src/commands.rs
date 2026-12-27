@@ -52,6 +52,7 @@ pub mod quit;
 pub mod range;
 pub mod read;
 pub mod scroll;
+pub mod signal;
 pub mod startup;
 pub mod subst_repeat;
 pub mod subst_run;

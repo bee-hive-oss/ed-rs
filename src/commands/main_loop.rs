@@ -31,7 +31,14 @@ use std::os::fd::AsFd;
 pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
     let mut err_status = i32::from(initial_error);
     let mut status = err_status;
+    if super::signal::install_handlers() {
+        let inner = std::mem::replace(&mut ed.stdin, Box::new(io::empty()));
+        ed.stdin = Box::new(super::signal::SignalStdin::new(inner));
+    }
     loop {
+        if let Some(code) = handle_signals(ed) {
+            return code;
+        }
         let _ = io::stdout().flush();
         let _ = io::stderr().flush();
         if status < 0 && ed.verbose {
@@ -43,7 +50,12 @@ pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
             let _ = io::stdout().flush();
         }
         let line = match crate::io::stdin_line::get_stdin_line(&mut *ed.stdin, &mut ed.linenum) {
-            Err(_) => return 2,
+            Err(_) => {
+                if super::signal::any_pending() {
+                    continue;
+                }
+                return 2;
+            }
             Ok(line) => line,
         };
         status = match line {
@@ -108,4 +120,51 @@ fn note_readonly(ed: &mut Editor) {
         ed.read_only = false;
         eprintln!("{}: warning: read-only file", ed.def_filename);
     }
+}
+
+/// Act on a pending SIGHUP before reading the next command.
+///
+/// SIGHUP saves a modified, non-empty buffer to ed.hup (then $HOME/ed.hup)
+/// and exits, like GNU ed's sighup_handler.
+///
+/// Returns the exit status when the hang-up ends the process.
+fn handle_signals(ed: &mut Editor) -> Option<i32> {
+    if super::signal::take_hangup() {
+        return Some(save_on_hangup(ed));
+    }
+    None
+}
+
+fn save_on_hangup(ed: &Editor) -> i32 {
+    let dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let result = super::signal::save_hup(
+        ed.buffer.len(),
+        ed.buffer.is_modified(),
+        &dir,
+        home.as_deref(),
+        |path| write_hup(ed, path),
+    );
+    match result {
+        super::signal::HupSave::Failed => 1,
+        super::signal::HupSave::Nothing | super::signal::HupSave::Saved => 0,
+    }
+}
+
+fn write_hup(ed: &Editor, path: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let name = crate::io::bytes::decode(path.as_os_str().as_bytes());
+    let unterminated_last = ed.bin.isbinary && ed.bin.unterminated;
+    let last = ed.buffer.len();
+    let range = if last == 0 { (0, 0) } else { (1, last) };
+    crate::io::write::write_file(
+        ed.buffer.lines(),
+        unterminated_last,
+        &name,
+        false,
+        range,
+        ed.opts.silent,
+        &mut io::stdout(),
+    )
+    .is_ok()
 }
