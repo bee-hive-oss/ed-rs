@@ -9,11 +9,11 @@
 #
 # Usage:
 #   ./check.sh              test the ed-rs binary (build + all proofs)
-#   ./check.sh --self-check prove the harnesses against /usr/bin/ed
+#   ./check.sh --self-check prove the harnesses against GNU ed 1.22.6 at $GNU_ED
 #
 # If cargo is not on PATH, cargo steps run in a rootless podman container
 # built from ./Containerfile. Harnesses always run on the host so they
-# compare against this machine's /usr/bin/ed (GNU ed 1.22.6 on Levo).
+# compare against GNU ed 1.22.6 at $GNU_ED.
 # Runs without root privileges.
 
 set -eu
@@ -29,7 +29,7 @@ usage() {
 Usage: ./check.sh [--self-check]
 
   ./check.sh              build ed-rs and prove it against GNU ed
-  ./check.sh --self-check prove harnesses against /usr/bin/ed
+  ./check.sh --self-check prove harnesses against GNU ed 1.22.6 at $GNU_ED
                           (also compiles the crate if cargo or podman
                           is available)
 
@@ -60,6 +60,9 @@ have_cmd() {
 }
 
 IMAGE_NAME="localhost/ed-rs-check:latest"
+
+GNU_ED=${GNU_ED:-/usr/bin/ed}
+GNU_ED_VERSION="GNU ed 1.22.6"
 
 run_in_podman() {
 	# $1 = shell command to run at /work inside the image
@@ -138,32 +141,38 @@ run_harnesses() {
 		echo "python3 is required to run tests/diff_harness.py" >&2
 		exit 2
 	fi
-	if [ ! -x /usr/bin/ed ]; then
-		echo "/usr/bin/ed is required as the GNU ed reference" >&2
+	if [ ! -x "$GNU_ED" ]; then
+		echo "$GNU_ED is required as the GNU ed 1.22.6 reference" >&2
 		exit 2
 	fi
 
+	gnu_ed_version=$("$GNU_ED" --version 2>/dev/null | head -n 1 || true)
+	if [ "$gnu_ed_version" != "$GNU_ED_VERSION" ]; then
+		echo "$GNU_ED is not $GNU_ED_VERSION (found: ${gnu_ed_version:-unknown})" >&2
+		exit 1
+	fi
+
 	if [ "$SELF_CHECK" -eq 1 ]; then
-		cand=/usr/bin/ed
-		log "diff_harness.py --self-check (ref=cand=/usr/bin/ed)"
+		cand=$GNU_ED
+		log "diff_harness.py --self-check (ref=cand=$GNU_ED)"
 	else
 		if ! cand=$(find_ed_rs); then
 			echo "ed-rs binary not found under target/release or target/debug" >&2
 			exit 1
 		fi
-		log "diff_harness.py (ref=/usr/bin/ed cand=${cand})"
+		log "diff_harness.py (ref=$GNU_ED cand=${cand})"
 	fi
 
 	# Run both suites every time, even when the first fails, so both
 	# scoreboard lines are always printed and a regression in either one
 	# is visible. The script still fails if either suite fails.
 	harness_rc=0
-	python3 "$ROOT/tests/diff_harness.py" --ref /usr/bin/ed --cand "$cand" || harness_rc=$?
+	python3 "$ROOT/tests/diff_harness.py" --ref "$GNU_ED" --cand "$cand" || harness_rc=$?
 
 	gnu_rc=0
 	if [ "$SELF_CHECK" -eq 1 ]; then
 		log "run_gnu_testsuite.sh --self-check"
-		"$ROOT/tests/run_gnu_testsuite.sh" --self-check || gnu_rc=$?
+		ED_BIN="$GNU_ED" "$ROOT/tests/run_gnu_testsuite.sh" --self-check || gnu_rc=$?
 	else
 		log "run_gnu_testsuite.sh ${cand}"
 		"$ROOT/tests/run_gnu_testsuite.sh" "$cand" || gnu_rc=$?
