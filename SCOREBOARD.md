@@ -57,6 +57,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-03 17:38 | `e96988e` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #226 merged Dec 3: AGENTS.md: never edit SCOREBOARD.md |
 | 2026-12-04 19:16 | `f246394` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #228 merged Dec 4: Add a [site] section to repo-index.toml |
 | 2026-12-26 16:55 | `f42bdff` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #230 merged Dec 26: Give ed-rs a public first screen and a license file GitHub can detect |
+| 2026-12-26 19:24 | `9653d7c` | 138 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 78.7% | 64.9% | PR #231 merged Dec 26: Update the AGENTS.md seat map for the src subfolders |
 
 ## Upstream C bugs fixed
 
