@@ -13,6 +13,7 @@ use crate::buffer::BufferError;
 use crate::cli::Options;
 use crate::io::read::BinaryState;
 use crate::regex::state::RegexState;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::BufRead;
 
 pub struct Editor {
@@ -36,8 +37,9 @@ pub struct Editor {
     /// `bin.unterminated` as it was at the last [`Editor::snapshot`], so
     /// undo brings it back with the lines (C keeps it on the line node).
     pub undo_unterminated: bool,
-    /// Set after a warning about a modified buffer (C warned()).
-    pub warned: bool,
+    /// The hash of the text that the last warning about a modified buffer
+    /// was for (C warned()). See [`Editor::warned`].
+    pub warned_text: Option<u64>,
     /// Last shell command, for `!!` (C shcmd).
     pub shell_cmd: String,
     /// Scroll size set by z (C user_lines). 0 means consult `LINES`, then 22.
@@ -81,7 +83,7 @@ impl Editor {
             read_only: false,
             bin: BinaryState::default(),
             undo_unterminated: false,
-            warned: false,
+            warned_text: None,
             shell_cmd: String::new(),
             user_lines: 0,
             cmd: String::new(),
@@ -115,6 +117,21 @@ impl Editor {
         self.buffer.restore()?;
         std::mem::swap(&mut self.bin.unterminated, &mut self.undo_unterminated);
         Ok(())
+    }
+
+    /// True when the user was already warned about the text as it is now, so
+    /// that a second q may lose it. A change after the warning needs a new
+    /// one (C set_modified clears warned_).
+    pub fn warned(&self) -> bool {
+        self.warned_text.is_some_and(|text| text == self.text_hash())
+    }
+
+    pub fn text_hash(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        for addr in 1..=self.buffer.len() {
+            self.buffer.line(addr).unwrap_or_default().hash(&mut hasher);
+        }
+        hasher.finish()
     }
 
     /// Unread part of the command buffer.

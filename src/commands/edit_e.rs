@@ -7,11 +7,11 @@
 use super::editor::Editor;
 use super::ArmResult;
 
-/// 'e': if the buffer is modified and `ed.warned` is false return
+/// 'e': if the buffer is modified and `ed.warned()` is false return
 /// `Ok(Status::Emod)`. Otherwise do exactly what E does by calling
 /// `edit::edit_file`.
 pub fn arm(ed: &mut Editor, isglobal: bool) -> ArmResult {
-    if ed.buffer.is_modified() && !ed.warned {
+    if ed.buffer.is_modified() && !ed.warned() {
         return Ok(super::Status::Emod);
     }
     super::edit::edit_file(ed, isglobal)
@@ -31,6 +31,12 @@ mod tests {
         e.buffer.set_modified(true);
         e.cmd = "\n".into();
         assert_eq!(arm(&mut e, false).unwrap(), Status::Emod);
+        // Warned, but about an older text.
+        e.warned_text = Some(e.text_hash());
+        e.buffer.append(1, ["b"]).unwrap();
+        assert_eq!(arm(&mut e, false).unwrap(), Status::Emod);
+        e.warned_text = Some(e.text_hash());
+        assert_eq!(arm(&mut e, false).unwrap_err().message(), "No current filename");
         assert_eq!(e.buffer.line(1).unwrap(), "a");
     }
 }

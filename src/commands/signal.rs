@@ -1,6 +1,6 @@
-//! Signal handling for SIGHUP and SIGINT (signal.c).
+//! Signal handling for SIGHUP, SIGINT and SIGQUIT (signal.c).
 //!
-//! Ports the SIGHUP and SIGINT parts of GNU ed 1.22.6 signal.c.
+//! Ports the SIGHUP, SIGINT and SIGQUIT parts of GNU ed 1.22.6 signal.c.
 //!
 //! Rust's standard library has no signal API and this crate has no
 //! dependencies, so the few libc calls used here are declared in an
@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 const SIGHUP: i32 = 1;
 const SIGINT: i32 = 2;
+const SIGQUIT: i32 = 3;
+const SIG_IGN: usize = 1;
 const POLLIN: i16 = 1;
 const POLLERR: i16 = 8;
 const POLLHUP: i16 = 16;
@@ -70,9 +72,9 @@ extern "C" fn on_signal(signum: i32) {
     }
 }
 
-fn install(signum: i32) -> bool {
+fn install(signum: i32, handler: usize) -> bool {
     let act = SigAction {
-        handler: on_signal as *const () as usize,
+        handler,
         mask: [0; 128],
         flags: 0,
         restorer: 0,
@@ -80,7 +82,8 @@ fn install(signum: i32) -> bool {
     unsafe { sigaction(signum, &act, std::ptr::null_mut()) == 0 }
 }
 
-/// Create the self-pipe and install the SIGHUP and SIGINT handlers.
+/// Create the self-pipe, install the SIGHUP and SIGINT handlers, and ignore
+/// SIGQUIT, which would end the editor without saving the buffer.
 /// Returns false when signals could not be installed; the editor then
 /// runs without signal handling, as it did before.
 pub fn install_handlers() -> bool {
@@ -92,7 +95,8 @@ pub fn install_handlers() -> bool {
         PIPE_R.store(fds[0], Ordering::SeqCst);
         PIPE_W.store(fds[1], Ordering::SeqCst);
     }
-    install(SIGHUP) && install(SIGINT)
+    let handler = on_signal as *const () as usize;
+    install(SIGQUIT, SIG_IGN) && install(SIGHUP, handler) && install(SIGINT, handler)
 }
 
 /// True when a hang-up arrived and has not been handled yet.
@@ -246,8 +250,18 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{save_hup, HupSave};
+    use super::{install_handlers, save_hup, HupSave, SIGQUIT};
     use std::path::{Path, PathBuf};
+
+    extern "C" {
+        fn raise(signum: i32) -> i32;
+    }
+
+    #[test]
+    fn sigquit_does_not_end_the_process() {
+        assert!(install_handlers());
+        assert_eq!(unsafe { raise(SIGQUIT) }, 0);
+    }
 
     #[test]
     fn unmodified_or_empty_buffer_writes_nothing() {
