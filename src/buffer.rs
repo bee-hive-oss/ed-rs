@@ -7,11 +7,16 @@
 //! mark. Copying a line does not copy its marks.
 //!
 //! Undo is one snapshot. [`Buffer::snapshot`] replaces any previous snapshot.
-//! [`Buffer::restore`] swaps the live buffer with that snapshot, so a second
-//! restore puts the modified buffer back. Restoring with no snapshot is an
-//! error. Mutating methods do not snapshot by themselves: a later command
-//! takes the snapshot once, then applies the whole edit (a global command is
-//! one undo).
+//! It copies no text: from then on every change notes what it replaced, and
+//! [`Buffer::restore`] takes the changes back, last one first. It notes that
+//! as changes too, so a second restore puts the modified buffer back.
+//! Restoring with no snapshot, or when no line changed since, is an error.
+//! Mutating methods do not snapshot by themselves: a later command takes the
+//! snapshot once, then applies the whole edit (a global command is one undo).
+//!
+//! The lines are stored in two parts with the place of the last change
+//! between them, so a run of commands through a long file does not move all
+//! the lines below for each of them.
 //!
 //! This module is not called from `main` yet. In a binary crate that still
 //! counts as dead code, so the allow stays until the command seat wires it in.
@@ -29,7 +34,7 @@ pub enum BufferError {
     InvalidMark,
     /// Move destination lies strictly inside the source range.
     InvalidDestination,
-    /// [`Buffer::restore`] was called with no snapshot.
+    /// [`Buffer::restore`] was called with no snapshot or no change since.
     NothingToUndo,
 }
 
@@ -46,18 +51,32 @@ impl fmt::Display for BufferError {
 
 impl std::error::Error for BufferError {}
 
+/// The state at the snapshot and every change to the lines since.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Snapshot {
-    lines: Vec<String>,
+    changes: Vec<Change>,
     current: usize,
     modified: bool,
-    marks: [Option<usize>; 26],
+    /// Marks on removed lines: the change that removed the line, and its
+    /// place among the lines that change removed.
+    lost_marks: [Option<(usize, usize)>; 26],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Change {
+    /// `added` lines now stand after line `after`, where `removed` stood.
+    Splice { after: usize, removed: Vec<String>, added: usize },
+    /// Lines `start..=end` went to after line `dest`.
+    Move { start: usize, end: usize, dest: usize },
 }
 
 /// 1-indexed line buffer with marks, a dirty flag, and one undo snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Buffer {
-    lines: Vec<String>,
+    /// The first lines of the buffer, in order.
+    head: Vec<String>,
+    /// The other lines, last line first.
+    tail: Vec<String>,
     current: usize,
     modified: bool,
     marks: [Option<usize>; 26],
@@ -74,7 +93,8 @@ impl Buffer {
     /// Empty buffer. Current line and last line are both 0. Not modified.
     pub fn new() -> Self {
         Self {
-            lines: Vec::new(),
+            head: Vec::new(),
+            tail: Vec::new(),
             current: 0,
             modified: false,
             marks: [None; 26],
@@ -84,12 +104,12 @@ impl Buffer {
 
     /// Last line number (`$`). Zero when the buffer is empty.
     pub fn len(&self) -> usize {
-        self.lines.len()
+        self.head.len() + self.tail.len()
     }
 
     /// True when there are no lines. Address 0 is still valid.
     pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
+        self.len() == 0
     }
 
     /// Current line (`.`). May be 0.
@@ -99,12 +119,12 @@ impl Buffer {
 
     /// Last line (`$`). Same as [`Buffer::len`].
     pub fn last(&self) -> usize {
-        self.lines.len()
+        self.len()
     }
 
     /// Set `.` to `addr`. `addr` must be in `0..=last`. Does not dirty the buffer.
     pub fn set_current(&mut self, addr: usize) -> Result<(), BufferError> {
-        if addr > self.lines.len() {
+        if addr > self.len() {
             return Err(BufferError::InvalidAddress);
         }
         self.current = addr;
@@ -124,21 +144,84 @@ impl Buffer {
 
     /// Text of line `addr` (`1..=last`). Address 0 has no text.
     pub fn line(&self, addr: usize) -> Result<&str, BufferError> {
-        self.lines
-            .get(addr.checked_sub(1).ok_or(BufferError::InvalidAddress)?)
-            .map(String::as_str)
-            .ok_or(BufferError::InvalidAddress)
+        self.check_line_range(addr, addr)?;
+        Ok(match self.head.get(addr - 1) {
+            Some(line) => line,
+            None => &self.tail[self.len() - addr],
+        })
     }
 
     /// Borrow every line in order. Index 0 of the slice is line 1.
-    pub fn lines(&self) -> &[String] {
-        &self.lines
+    pub fn lines(&mut self) -> &[String] {
+        self.first_lines(self.len())
+    }
+
+    /// Borrow at least the lines `1..=end`. Index 0 of the slice is line 1.
+    pub fn first_lines(&mut self, end: usize) -> &[String] {
+        let stay = self.len().saturating_sub(end).min(self.tail.len());
+        self.head.extend(self.tail.drain(stay..).rev());
+        &self.head
     }
 
     /// Borrow an inclusive line range. Both ends must be real lines and `start <= end`.
-    pub fn line_range(&self, start: usize, end: usize) -> Result<&[String], BufferError> {
+    pub fn line_range(&mut self, start: usize, end: usize) -> Result<&[String], BufferError> {
         self.check_line_range(start, end)?;
-        Ok(&self.lines[start - 1..end])
+        Ok(&self.first_lines(end)[start - 1..end])
+    }
+
+    /// Put `new` in the place of the `count` lines after line `after`, and
+    /// return the old lines.
+    fn store(&mut self, after: usize, count: usize, new: Vec<String>) -> Vec<String> {
+        self.first_lines(after + count);
+        self.tail.extend(self.head.drain(after + count..).rev());
+        let old = self.head.split_off(after);
+        self.head.extend(new);
+        old
+    }
+
+    /// [`Self::store`], noted for undo. Marks on the old lines are cleared
+    /// and marks below follow their lines.
+    fn splice(&mut self, after: usize, count: usize, new: Vec<String>) {
+        if count == 0 && new.is_empty() {
+            return;
+        }
+        let added = new.len();
+        let removed = self.store(after, count, new);
+        for (index, slot) in self.marks.iter_mut().enumerate() {
+            match *slot {
+                Some(line) if line > after + count => *slot = Some(line - count + added),
+                Some(line) if line > after => {
+                    *slot = None;
+                    if let Some(undo) = &mut self.undo {
+                        undo.lost_marks[index] = Some((undo.changes.len(), line - after - 1));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(undo) = &mut self.undo {
+            undo.changes.push(Change::Splice { after, removed, added });
+        }
+    }
+
+    /// Move lines `start..=end` after line `dest`, which is not one of them,
+    /// noted for undo. All marks follow their lines.
+    fn carry(&mut self, start: usize, end: usize, dest: usize) {
+        let count = end - start + 1;
+        let to = if dest > end { dest - count } else { dest };
+        let lines = self.store(start - 1, count, Vec::new());
+        self.store(to, 0, lines);
+        for line in self.marks.iter_mut().flatten() {
+            if (start..=end).contains(line) {
+                *line = *line - start + to + 1;
+            } else {
+                *line -= if *line > end { count } else { 0 };
+                *line += if *line > to { count } else { 0 };
+            }
+        }
+        if let Some(undo) = &mut self.undo {
+            undo.changes.push(Change::Move { start, end, dest });
+        }
     }
 
     /// Replace the buffer with `lines`, as the `e` command does after a successful read.
@@ -151,8 +234,9 @@ impl Buffer {
         I: IntoIterator<Item = S>,
         S: Into<String>,
     {
-        self.lines = lines.into_iter().map(Into::into).collect();
-        self.current = self.lines.len();
+        self.head = lines.into_iter().map(Into::into).collect();
+        self.tail.clear();
+        self.current = self.len();
         self.modified = false;
         self.marks = [None; 26];
         self.undo = None;
@@ -182,7 +266,7 @@ impl Buffer {
         addr: usize,
         new_lines: impl IntoIterator<Item = S>,
     ) -> Result<(), BufferError> {
-        if addr > self.lines.len() {
+        if addr > self.len() {
             return Err(BufferError::InvalidAddress);
         }
         let lines = ingest(new_lines);
@@ -203,9 +287,8 @@ impl Buffer {
     /// move up. The buffer is dirtied.
     pub fn delete(&mut self, start: usize, end: usize) -> Result<(), BufferError> {
         self.check_line_range(start, end)?;
-        self.lines.drain(start - 1..end);
-        self.drop_marks_in(start, end);
-        self.current = start.min(self.lines.len());
+        self.splice(start - 1, end - start + 1, Vec::new());
+        self.current = start.min(self.len());
         self.modified = true;
         Ok(())
     }
@@ -223,13 +306,14 @@ impl Buffer {
     ) -> Result<(), BufferError> {
         self.check_line_range(start, end)?;
         let lines = ingest(new_lines);
-        self.delete(start, end)?;
-        let addr = self.current;
-        if addr >= start {
-            self.insert(addr, lines)
-        } else {
-            self.append(addr, lines)
+        if lines.is_empty() {
+            return self.delete(start, end);
         }
+        let count = lines.len();
+        self.splice(start - 1, end - start + 1, lines);
+        self.current = start - 1 + count;
+        self.modified = true;
+        Ok(())
     }
 
     /// Join inclusive range `start..=end` into one line with no added separator.
@@ -242,10 +326,7 @@ impl Buffer {
         if start == end {
             return Ok(());
         }
-        let mut joined = String::new();
-        for line in &self.lines[start - 1..end] {
-            joined.push_str(line);
-        }
+        let joined = self.line_range(start, end)?.concat();
         self.replace(start, end, [joined])
     }
 
@@ -256,10 +337,10 @@ impl Buffer {
     /// the source range; the original text is what gets copied.
     pub fn copy(&mut self, start: usize, end: usize, dest: usize) -> Result<(), BufferError> {
         self.check_line_range(start, end)?;
-        if dest > self.lines.len() {
+        if dest > self.len() {
             return Err(BufferError::InvalidAddress);
         }
-        let texts = self.lines[start - 1..end].to_vec();
+        let texts = self.line_range(start, end)?.to_vec();
         self.insert_after(dest, texts)
     }
 
@@ -272,7 +353,7 @@ impl Buffer {
     /// Otherwise the current line becomes the last moved line in its new place.
     pub fn move_lines(&mut self, start: usize, end: usize, dest: usize) -> Result<(), BufferError> {
         self.check_line_range(start, end)?;
-        if dest > self.lines.len() {
+        if dest > self.len() {
             return Err(BufferError::InvalidAddress);
         }
         if dest == start - 1 || dest == end {
@@ -283,28 +364,8 @@ impl Buffer {
         if (start..end).contains(&dest) {
             return Err(BufferError::InvalidDestination);
         }
-
-        let moved_marks: Vec<(usize, usize)> = self
-            .marks
-            .iter()
-            .enumerate()
-            .filter_map(|(index, slot)| {
-                slot.and_then(|line| {
-                    (line >= start && line <= end).then_some((index, line - start))
-                })
-            })
-            .collect();
-        let texts = self.lines[start - 1..end].to_vec();
-        let count = texts.len();
-        self.lines.drain(start - 1..end);
-        self.drop_marks_in(start, end);
-        let dest = if dest > end { dest - count } else { dest };
-        self.lines.splice(dest..dest, texts);
-        self.bump_marks_above(dest, count);
-        for (index, offset) in moved_marks {
-            self.marks[index] = Some(dest + 1 + offset);
-        }
-        self.current = dest + count;
+        self.carry(start, end, dest);
+        self.current = if dest > end { dest } else { dest + end - start + 1 };
         self.modified = true;
         Ok(())
     }
@@ -316,10 +377,13 @@ impl Buffer {
     /// the current line or the dirty flag.
     pub fn set_mark(&mut self, addr: usize, mark: char) -> Result<(), BufferError> {
         let index = mark_index(mark)?;
-        if addr == 0 || addr > self.lines.len() {
+        if addr == 0 || addr > self.len() {
             return Err(BufferError::InvalidAddress);
         }
         self.marks[index] = Some(addr);
+        if let Some(undo) = &mut self.undo {
+            undo.lost_marks[index] = None;
+        }
         Ok(())
     }
 
@@ -340,52 +404,65 @@ impl Buffer {
         self.undo = None;
     }
 
-    /// Save lines, current line, marks, and the dirty flag.
+    /// Remember the current line and the dirty flag, and note every change to
+    /// the lines from now on.
     ///
     /// A second call replaces the previous snapshot. The live buffer is not
     /// changed. Mutating methods do not call this.
     pub fn snapshot(&mut self) {
-        self.undo = Some(self.capture());
+        self.undo = Some(Snapshot {
+            changes: Vec::new(),
+            current: self.current,
+            modified: self.modified,
+            lost_marks: [None; 26],
+        });
     }
 
     /// Swap the live buffer with the snapshot.
     ///
-    /// Restores lines, current line, marks, and the dirty flag. The displaced
-    /// state becomes the new snapshot, so a second restore redoes the edit.
-    /// [`BufferError::NothingToUndo`] if no snapshot is stored.
+    /// Restores lines, current line, and the dirty flag. The displaced state
+    /// becomes the new snapshot, so a second restore redoes the edit. Marks
+    /// follow their lines, also a mark set since the snapshot.
+    /// [`BufferError::NothingToUndo`] if no snapshot is stored or no line
+    /// changed since.
     pub fn restore(&mut self) -> Result<(), BufferError> {
-        let previous = self.undo.take().ok_or(BufferError::NothingToUndo)?;
-        let now = self.capture();
-        self.apply(previous);
-        self.undo = Some(now);
+        let previous = self
+            .undo
+            .take_if(|undo| !undo.changes.is_empty())
+            .ok_or(BufferError::NothingToUndo)?;
+        self.snapshot();
+        for (index, change) in previous.changes.into_iter().enumerate().rev() {
+            match change {
+                Change::Splice { after, removed, added } => {
+                    self.splice(after, added, removed);
+                    for (mark, lost) in self.marks.iter_mut().zip(previous.lost_marks) {
+                        if let Some((_, offset)) = lost.filter(|(by, _)| *by == index) {
+                            *mark = Some(after + 1 + offset);
+                        }
+                    }
+                }
+                Change::Move { start, end, dest } if dest > end => {
+                    self.carry(start + dest - end, dest, start - 1);
+                }
+                Change::Move { start, end, dest } => {
+                    self.carry(dest + 1, dest + 1 + end - start, end);
+                }
+            }
+        }
+        self.current = previous.current;
+        self.modified = previous.modified;
         Ok(())
     }
 
-    fn capture(&self) -> Snapshot {
-        Snapshot {
-            lines: self.lines.clone(),
-            current: self.current,
-            modified: self.modified,
-            marks: self.marks,
-        }
-    }
-
-    fn apply(&mut self, snap: Snapshot) {
-        self.lines = snap.lines;
-        self.current = snap.current;
-        self.modified = snap.modified;
-        self.marks = snap.marks;
-    }
-
     fn check_line_range(&self, start: usize, end: usize) -> Result<(), BufferError> {
-        if start == 0 || end == 0 || start > end || end > self.lines.len() {
+        if start == 0 || end == 0 || start > end || end > self.len() {
             return Err(BufferError::InvalidAddress);
         }
         Ok(())
     }
 
     fn insert_after(&mut self, addr: usize, lines: Vec<String>) -> Result<(), BufferError> {
-        if addr > self.lines.len() {
+        if addr > self.len() {
             return Err(BufferError::InvalidAddress);
         }
         self.current = addr;
@@ -393,34 +470,10 @@ impl Buffer {
             return Ok(());
         }
         let count = lines.len();
-        self.lines.splice(addr..addr, lines);
-        self.bump_marks_above(addr, count);
+        self.splice(addr, 0, lines);
         self.current = addr + count;
         self.modified = true;
         Ok(())
-    }
-
-    /// Marks on lines `> after` move down by `count` (an insertion after `after`).
-    fn bump_marks_above(&mut self, after: usize, count: usize) {
-        for line in self.marks.iter_mut().flatten() {
-            if *line > after {
-                *line += count;
-            }
-        }
-    }
-
-    /// Clear marks in `start..=end` and pull later marks up by the width of that range.
-    fn drop_marks_in(&mut self, start: usize, end: usize) {
-        let width = end - start + 1;
-        for slot in &mut self.marks {
-            if let Some(line) = *slot {
-                if line >= start && line <= end {
-                    *slot = None;
-                } else if line > end {
-                    *slot = Some(line - width);
-                }
-            }
-        }
     }
 }
 
@@ -801,6 +854,56 @@ mod tests {
 
         buf.clear_snapshot();
         assert_eq!(buf.restore(), Err(BufferError::NothingToUndo));
+
+        // A command that changed no line leaves nothing to undo.
+        buf.snapshot();
+        buf.move_lines(1, 1, 1).unwrap();
+        assert_eq!(buf.restore(), Err(BufferError::NothingToUndo));
+    }
+
+    /// A mark stays on its line through undo and redo.
+    #[test]
+    fn marks_follow_their_lines_through_undo() {
+        let mut buf = loaded(&["1", "2", "3", "4", "5"]);
+        buf.set_mark(1, 'a').unwrap();
+        buf.set_mark(4, 'd').unwrap();
+        buf.snapshot();
+        buf.delete(4, 5).unwrap();
+        buf.move_lines(1, 2, 3).unwrap();
+        // 3 1 2. Mark a moves to line 3, which holds "2".
+        assert_eq!(buf.get_mark('a').unwrap(), 2);
+        buf.set_mark(3, 'a').unwrap();
+        for _ in 0..2 {
+            buf.restore().unwrap();
+            assert_eq!(buf.get_mark('a').unwrap(), 2);
+            assert_eq!(buf.get_mark('d').unwrap(), 4);
+            buf.restore().unwrap();
+            assert_eq!(buf.get_mark('a').unwrap(), 3);
+            assert!(buf.get_mark('d').is_err());
+        }
+    }
+
+    /// Several changes in different places are one undo, in both directions.
+    #[test]
+    fn undo_takes_back_every_change_since_the_snapshot() {
+        let before = ["a", "b", "c", "d", "e", "f"];
+        let mut buf = loaded(&before);
+        buf.snapshot();
+        buf.replace(5, 5, ["X", "Y"]).unwrap();
+        buf.delete(1, 2).unwrap();
+        buf.join(2, 4).unwrap();
+        buf.move_lines(1, 1, 3).unwrap();
+        buf.copy(1, 2, 0).unwrap();
+        buf.append(5, ["end"]).unwrap();
+        let after = ["dXY", "f", "dXY", "f", "c", "end"].map(str::to_string);
+        assert_eq!(buf.lines(), &after);
+        assert_eq!(buf.line(2).unwrap(), "f");
+        for _ in 0..2 {
+            buf.restore().unwrap();
+            assert_eq!(buf.lines(), &before.map(str::to_string));
+            buf.restore().unwrap();
+            assert_eq!(buf.lines(), &after);
+        }
     }
 
     #[test]

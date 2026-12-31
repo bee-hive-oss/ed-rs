@@ -50,9 +50,9 @@ fn show(ed: &mut Editor, own: PFlags, kind: Kind) -> ArmResult {
         let cols = ed.window_columns();
         let mut buf = Vec::new();
         let cur = match kind {
-            Kind::Plain => super::print::print_lines(ed.buffer.lines(), from, to, &mut buf)?,
-            Kind::Number => super::number::number_lines(ed.buffer.lines(), from, to, &mut buf)?,
-            Kind::List => super::list::list_lines(ed.buffer.lines(), from, to, traditional, cols, &mut buf)?,
+            Kind::Plain => super::print::print_lines(ed.buffer.first_lines(to), from, to, &mut buf)?,
+            Kind::Number => super::number::number_lines(ed.buffer.first_lines(to), from, to, &mut buf)?,
+            Kind::List => super::list::list_lines(ed.buffer.first_lines(to), from, to, traditional, cols, &mut buf)?,
         };
         let text = String::from_utf8(buf).map_err(|_| CommandError::Io(std::io::ErrorKind::InvalidData))?;
         crate::io::bytes::write_text(&mut std::io::stdout(), &text)
