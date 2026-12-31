@@ -7,6 +7,7 @@ use crate::buffer::Buffer;
 use crate::commands::CommandError;
 use std::fs::File;
 use std::io::{Read, Write};
+use std::os::unix::fs::FileTypeExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -198,9 +199,12 @@ fn load_bytes(name: &str, modified: bool) -> Result<(Vec<u8>, bool), CommandErro
     }
     let to_path: fn(&str) -> PathBuf = crate::io::bytes::to_path;
     let path = to_path(name);
+    // Opening for writing as well shows whether the file is read-only. Not
+    // for a pipe: it never ends while this process could write to it.
+    let pipe = std::fs::metadata(&path).is_ok_and(|meta| meta.file_type().is_fifo());
     let (mut file, read_only) = match std::fs::OpenOptions::new()
         .read(true)
-        .write(true)
+        .write(!pipe)
         .open(&path)
     {
         Ok(file) => (file, false),
@@ -226,8 +230,21 @@ fn load_bytes(name: &str, modified: bool) -> Result<(Vec<u8>, bool), CommandErro
 
 #[cfg(test)]
 mod tests {
-    use super::{show_strerror, QUIET};
+    use super::{load_bytes, show_strerror, QUIET};
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn a_named_pipe_ends_when_the_writer_closes_it() {
+        let path = std::env::temp_dir().join(format!("ed-rs-fifo-{}", std::process::id()));
+        assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+        let name = crate::io::bytes::decode(path.as_os_str().as_encoded_bytes());
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(load_bytes(&name, false)));
+        std::fs::write(&path, b"a\nb\n").unwrap();
+        let read = receive.recv_timeout(std::time::Duration::from_secs(10));
+        let _ = std::fs::remove_file(path);
+        assert_eq!(read.expect("the read did not end"), Ok((b"a\nb\n".to_vec(), false)));
+    }
 
     fn not_found() -> std::io::Error {
         std::io::Error::from_raw_os_error(2)
