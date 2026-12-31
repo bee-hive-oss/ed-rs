@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      ED_VERSION: "1.22.4"
-      ED_SHA256: 987a1ebbbad3fcf63a1ffa9e29b3fa7de065150d16319d0a49dd8b57f81d3e9c
+      ED_VERSION: "1.22.6"
+      ED_SHA256: 3f33b22135219c39c3c695f7b7171c2567d3e2a17c798c0a90607320cbb268f2
       RUST_TOOLCHAIN: stable
       CARGO_TERM_COLOR: never
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -116,8 +116,8 @@ jobs:
     timeout-minutes: 40
     continue-on-error: true
     env:
-      ED_VERSION: "1.22.4"
-      ED_SHA256: 987a1ebbbad3fcf63a1ffa9e29b3fa7de065150d16319d0a49dd8b57f81d3e9c
+      ED_VERSION: "1.22.6"
+      ED_SHA256: 3f33b22135219c39c3c695f7b7171c2567d3e2a17c798c0a90607320cbb268f2
       LLVM_COV_VERSION: "0.9.2"
       LLVM_COV_SHA256: 1e0ed5c64f11e9217f7b9d7c776b3125eab26f27d49313919c909881a2fc7cff
       GCOVR_VERSION: "8.8"
@@ -242,7 +242,7 @@ jobs:
               "run_id": int(os.environ["GITHUB_RUN_ID"]),
               "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
               "c": {
-                  "tool": "GNU ed 1.22.4",
+                  "tool": "GNU ed 1.22.6",
                   "scope": "all ed sources",
                   "suite": "make check",
                   "suite_exit": rc("c-suite.rc"),
