@@ -97,4 +97,20 @@ mod tests {
         assert_eq!(e.buffer.line(1).unwrap(), "Xb");
         assert_eq!(e.buffer.line(2).unwrap(), "a");
     }
+
+    #[test]
+    fn a_rejected_suffix_still_sets_the_count_for_a_repeat() {
+        let mut e = Editor::new(Options::default(), Box::new(std::io::Cursor::new("")));
+        e.buffer.load(["ab ab"]);
+        e.buffer.set_current(1).unwrap();
+        e.cmd = "/ab/X/\n".into();
+        arm(&mut e, false).unwrap();
+        e.buffer.load(["ab ab"]);
+        e.buffer.set_current(1).unwrap();
+        (e.cmd, e.pos) = ("/no/Q/2g\n".into(), 0);
+        assert!(arm(&mut e, false).is_err());
+        (e.cmd, e.pos) = ("\n".into(), 0);
+        arm(&mut e, false).unwrap();
+        assert_eq!(e.buffer.line(1).unwrap(), "ab Q");
+    }
 }
