@@ -30,6 +30,7 @@ pub fn print_lines(ed: &mut Editor, from: usize, to: usize, pflags: PFlags) -> R
     let traditional = ed.opts.traditional;
     let cols = ed.window_columns();
     for addr in from..=to {
+        super::signal::check()?;
         let text = ed.buffer.line(addr).unwrap_or("").to_string();
         ed.buffer.set_current(addr).map_err(|_| CommandError::InvalidAddress)?;
         let rendered = render(&text, addr, pflags, traditional, cols);

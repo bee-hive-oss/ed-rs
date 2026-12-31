@@ -110,6 +110,15 @@ pub fn any_pending() -> bool {
     HUP_PENDING.load(Ordering::SeqCst) || INT_PENDING.load(Ordering::SeqCst)
 }
 
+/// An error when a signal is pending, for commands that take long. The main
+/// loop then answers the signal instead of printing this error.
+pub fn check() -> Result<(), super::CommandError> {
+    if any_pending() {
+        return Err(super::CommandError::Message("Interrupt"));
+    }
+    Ok(())
+}
+
 fn drain_pipe() {
     let fd = PIPE_R.load(Ordering::SeqCst);
     if fd < 0 {
@@ -153,9 +162,11 @@ fn wait_for_input_or_signal() -> io::Result<bool> {
             }
             return Err(err);
         }
-        if fds[1].revents & POLLIN != 0 || any_pending() {
+        if fds[1].revents & POLLIN != 0 {
+            // The byte can be older than this read: a signal during a
+            // command is answered before the next line is read.
             drain_pipe();
-            return Ok(true);
+            continue;
         }
         if fds[0].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL) != 0 {
             return Ok(false);

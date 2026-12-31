@@ -38,6 +38,7 @@ pub fn search_and_replace(
     let mut addr = from;
     let mut found = false;
     for _ in 0..(to - from + 1) {
+        super::signal::check()?;
         let line = ed.buffer.line(addr).map_err(super::buf_err)?.to_string();
         match crate::regex::subst::line_replace(&re, &template, &line, snum)? {
             None => addr += 1,
