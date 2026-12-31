@@ -48,6 +48,9 @@ pub enum Node {
     Bol,
     /// `$` as an anchor.
     Eol,
+    /// A GNU anchor, named by its escape letter: `\<`, `\>`, `\b`, `\B`,
+    /// `` \` `` or `\'`.
+    Edge(char),
     /// A capture group. The number is 1-based, in order of the open paren.
     Group(Box<Node>, usize),
     /// `\1` to `\9`.
@@ -59,7 +62,7 @@ pub enum Node {
         max: Option<u32>,
     },
     Concat(Vec<Node>),
-    /// Alternatives, tried left to right.
+    /// Alternatives, in order of preference for the groups.
     Alt(Vec<Node>),
 }
 

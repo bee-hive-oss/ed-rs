@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+use super::ast::{ClassItem, ClassSet, NamedClass, Node};
 use super::RegexError;
 
 /// What a backslash pair means in a BRE.
@@ -25,7 +26,8 @@ pub enum BreEscape {
     Interval,
     /// `\1` to `\9`
     Backref(usize),
-    /// Any other character, taken literally (`\.` is a dot, `\n` is n).
+    /// Any other character: a [`gnu_escape`] or taken literally (`\.` is a
+    /// dot, `\n` is n).
     Literal(char),
 }
 
@@ -54,4 +56,16 @@ pub fn classify_escape(chars: &[char], pos: usize, closed: usize) -> Result<BreE
         }
         other => BreEscape::Literal(other),
     })
+}
+
+/// The GNU escapes that glibc gives both a BRE and an ERE: the word and
+/// buffer anchors, `\w`, `\W`, `\s` and `\S`. None for any other character.
+pub fn gnu_escape(c: char) -> Option<Node> {
+    let items = match c {
+        '<' | '>' | 'b' | 'B' | '`' | '\'' => return Some(Node::Edge(c)),
+        'w' | 'W' => vec![ClassItem::Named(NamedClass::Alnum), ClassItem::Ch('_')],
+        's' | 'S' => vec![ClassItem::Named(NamedClass::Space)],
+        _ => return None,
+    };
+    Some(Node::Set(ClassSet { negate: c.is_ascii_uppercase(), items }))
 }

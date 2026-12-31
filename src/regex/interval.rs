@@ -10,60 +10,55 @@ pub const DUP_MAX: u32 = 0x7fff;
 /// Parse the inside of an interval.
 ///
 /// `chars` is the whole pattern. `pos` is the index just after the opening
-/// `\{` (or `{` when `extended`). Accept `m`, `m,` and `m,n`. On success
-/// return `(min, max, next)` where `max` is None for `m,` and `next` is the
-/// index just after the closing `\}` (or `}`).
+/// `\{` (or `{` when `extended`). Accept `m`, `m,`, `m,n` and, like glibc,
+/// `,n` for `0,n`. On success return `(min, max, next)` where `max` is None
+/// for `m,` and `next` is the index just after the closing `\}` (or `}`).
 ///
-/// Errors: UnmatchedBrace when the close is missing, BadInterval for a
-/// missing or non-digit count, `m > n`, or a count above [`DUP_MAX`].
+/// Errors: UnmatchedBrace when the pattern ends before the close,
+/// BadInterval for a missing or non-digit count or `m > n`, and TooBig for
+/// a count above [`DUP_MAX`].
 pub fn parse_interval(
     chars: &[char],
     pos: usize,
     extended: bool,
 ) -> Result<(u32, Option<u32>, usize), RegexError> {
-    let (min, mut i) = number(chars, pos)?;
-    let mut max = Some(min);
-    if chars.get(i) == Some(&',') {
-        i += 1;
-        if chars.get(i).is_some_and(|c| c.is_ascii_digit()) {
-            let (n, j) = number(chars, i)?;
-            if n < min {
-                return Err(RegexError::BadInterval);
-            }
-            max = Some(n);
-            i = j;
-        } else if at_close(chars, i, extended).is_some() {
-            max = None;
-        } else if chars.get(i).is_none() || incomplete_close(chars, i, extended) {
-            return Err(RegexError::UnmatchedBrace);
-        } else {
-            return Err(RegexError::BadInterval);
-        }
+    let (mut min, mut i) = number(chars, pos, extended);
+    let mut max = min;
+    if chars.get(i) == Some(&',') && min.is_ok() {
+        min = min.map(|n| Some(n.unwrap_or(0)));
+        (max, i) = number(chars, i + 1, extended);
     }
-    match at_close(chars, i, extended) {
-        Some(next) => Ok((min, max, next)),
-        None if chars.get(i).is_none() || incomplete_close(chars, i, extended) => {
-            Err(RegexError::UnmatchedBrace)
-        }
-        None => Err(RegexError::BadInterval),
-    }
-}
-
-fn number(chars: &[char], mut i: usize) -> Result<(u32, usize), RegexError> {
-    if !chars.get(i).is_some_and(|c| c.is_ascii_digit()) {
+    let (Ok(Some(min)), Ok(max), Some(next)) = (min, max, at_close(chars, i, extended)) else {
+        let cut = i >= chars.len() || incomplete_close(chars, i, extended);
+        return Err(if cut { RegexError::UnmatchedBrace } else { RegexError::BadInterval });
+    };
+    if max.is_some_and(|max| max < min) {
         return Err(RegexError::BadInterval);
     }
-    let mut n: u64 = 0;
-    while chars.get(i).is_some_and(|c| c.is_ascii_digit()) {
-        n = n
-            .saturating_mul(10)
-            .saturating_add(u64::from(chars[i] as u8 - b'0'));
-        if n > u64::from(DUP_MAX) {
-            return Err(RegexError::BadInterval);
-        }
-        i += 1;
+    if max.unwrap_or(min) > DUP_MAX {
+        return Err(RegexError::TooBig);
     }
-    Ok((n as u32, i))
+    Ok((min, max, next))
+}
+
+/// Read up to a comma, the close, or the end of the pattern, and return the
+/// index there. `Ok(None)` is no count at all, `Err(())` anything that is not
+/// a number. A count above [`DUP_MAX`] stays just above it.
+fn number(chars: &[char], mut i: usize, extended: bool) -> (Result<Option<u32>, ()>, usize) {
+    let mut n = Ok(None);
+    while i < chars.len()
+        && chars[i] != ','
+        && at_close(chars, i, extended).is_none()
+        && !incomplete_close(chars, i, extended)
+    {
+        n = match (n, chars[i].to_digit(10)) {
+            (Ok(n), Some(d)) => Ok(Some((n.unwrap_or(0) * 10 + d).min(DUP_MAX + 1))),
+            _ => Err(()),
+        };
+        // An escaped `}` does not close the interval of an ERE.
+        i += if chars[i] == '\\' { 2 } else { 1 };
+    }
+    (n, i)
 }
 
 fn at_close(chars: &[char], i: usize, extended: bool) -> Option<usize> {
@@ -105,12 +100,18 @@ mod tests {
     fn missing_close_bad_count_and_dup_max() {
         assert_eq!(parse_interval(&chars("2"), 0, true), Err(RegexError::UnmatchedBrace));
         assert_eq!(parse_interval(&chars("2,"), 0, true), Err(RegexError::UnmatchedBrace));
+        assert_eq!(parse_interval(&chars(""), 0, true), Err(RegexError::UnmatchedBrace));
         assert_eq!(parse_interval(&chars("}"), 0, true), Err(RegexError::BadInterval));
-        assert_eq!(parse_interval(&chars(",2}"), 0, true), Err(RegexError::BadInterval));
+        assert_eq!(parse_interval(&chars(",2}"), 0, true).unwrap(), (0, Some(2), 3));
+        assert_eq!(parse_interval(&chars(",}"), 0, true).unwrap(), (0, None, 2));
+        assert_eq!(parse_interval(&chars("2x"), 0, true), Err(RegexError::UnmatchedBrace));
+        assert_eq!(parse_interval(&chars(r"2\}"), 0, true), Err(RegexError::UnmatchedBrace));
         assert_eq!(parse_interval(&chars("5,3}"), 0, true), Err(RegexError::BadInterval));
         assert_eq!(parse_interval(&chars("2a}"), 0, true), Err(RegexError::BadInterval));
         let big = format!("{},1}}", u64::from(DUP_MAX) + 1);
         assert_eq!(parse_interval(&chars(&big), 0, true), Err(RegexError::BadInterval));
+        let big = format!("2,{}}}", u64::from(DUP_MAX) + 1);
+        assert_eq!(parse_interval(&chars(&big), 0, true), Err(RegexError::TooBig));
         let ok = format!("{DUP_MAX}}}");
         assert_eq!(parse_interval(&chars(&ok), 0, true).unwrap().0, DUP_MAX);
     }

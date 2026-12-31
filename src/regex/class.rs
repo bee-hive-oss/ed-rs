@@ -19,12 +19,18 @@ use super::RegexError;
 ///
 /// `chars` is the whole pattern as characters. `pos` is the index just after
 /// the opening `[`. On success return the set and the index just after the
-/// closing `]`.
+/// closing `]`. With `icase` the ends of a range are taken in upper case, as
+/// glibc does, so `[a-_]` is a valid range.
 ///
 /// Errors: UnmatchedBracket when there is no closing `]`, BadClassName for
-/// an unknown `[:name:]`, BadRange when a range ends before it starts, and
-/// BadCollate for a multi-character `[.xx.]`.
-pub fn parse_bracket(chars: &[char], pos: usize) -> Result<(ClassSet, usize), RegexError> {
+/// an unknown `[:name:]`, BadRange when a range ends before it starts, has a
+/// class at one end, or when a `-` is neither first, last, nor in a range,
+/// and BadCollate for a multi-character `[.xx.]`.
+pub fn parse_bracket(
+    chars: &[char],
+    pos: usize,
+    icase: bool,
+) -> Result<(ClassSet, usize), RegexError> {
     let mut i = pos;
     let mut negate = false;
     if chars.get(i) == Some(&'^') {
@@ -37,36 +43,60 @@ pub fn parse_bracket(chars: &[char], pos: usize) -> Result<(ClassSet, usize), Re
         if chars[i] == ']' && !first {
             return Ok((ClassSet { negate, items }, i + 1));
         }
+        if chars[i] == '-' && !first && chars.get(i + 1) != Some(&']') {
+            return Err(RegexError::BadRange);
+        }
         first = false;
-        if special_open(chars, i) {
-            let (item, next) = special(chars, i)?;
-            items.push(item);
-            i = next;
+        let (start, next) = element(chars, i)?;
+        i = next;
+        let ranged = chars.get(i) == Some(&'-') && chars.get(i + 1).is_some_and(|c| *c != ']');
+        let (Element::Char(start), true) = (&start, ranged) else {
+            items.push(match start {
+                Element::Char(c) | Element::Equiv(c) => ClassItem::Ch(c),
+                Element::Class(name) => ClassItem::Named(name),
+            });
             continue;
+        };
+        let (Element::Char(end), next) = element(chars, i + 1)? else {
+            return Err(RegexError::BadRange);
+        };
+        i = next;
+        let (start, end) = (fold(*start, icase), fold(end, icase));
+        if end < start {
+            return Err(RegexError::BadRange);
         }
-        let start = chars[i];
-        i += 1;
-        if chars.get(i) == Some(&'-')
-            && chars.get(i + 1).is_some_and(|c| *c != ']' && !special_open(chars, i + 1))
-        {
-            let end = chars[i + 1];
-            if (end as u32) < (start as u32) {
-                return Err(RegexError::BadRange);
-            }
-            items.push(ClassItem::Range(start, end));
-            i += 2;
-        } else {
-            items.push(ClassItem::Ch(start));
-        }
+        items.push(ClassItem::Range(start, end));
     }
     Err(RegexError::UnmatchedBracket)
+}
+
+/// The form in which characters are compared: upper case when `icase`,
+/// ASCII letters only (C locale).
+pub fn fold(c: char, icase: bool) -> char {
+    if icase { c.to_ascii_uppercase() } else { c }
+}
+
+/// One element of the list. Only a `Char` can start or end a range.
+enum Element {
+    Char(char),
+    Equiv(char),
+    Class(NamedClass),
+}
+
+/// Read the element at `i` and return the index just after it.
+fn element(chars: &[char], i: usize) -> Result<(Element, usize), RegexError> {
+    if special_open(chars, i) {
+        special(chars, i)
+    } else {
+        Ok((Element::Char(chars[i]), i + 1))
+    }
 }
 
 fn special_open(chars: &[char], i: usize) -> bool {
     chars.get(i) == Some(&'[') && matches!(chars.get(i + 1), Some('.' | ':' | '='))
 }
 
-fn special(chars: &[char], i: usize) -> Result<(ClassItem, usize), RegexError> {
+fn special(chars: &[char], i: usize) -> Result<(Element, usize), RegexError> {
     let kind = chars[i + 1];
     let mut j = i + 2;
     let body = j;
@@ -75,14 +105,16 @@ fn special(chars: &[char], i: usize) -> Result<(ClassItem, usize), RegexError> {
             let text: String = chars[body..j].iter().collect();
             let next = j + 2;
             return match kind {
-                ':' => Ok((ClassItem::Named(class_name(&text)?), next)),
-                _ => one_char(&text).map(|c| (ClassItem::Ch(c), next)),
+                ':' => Ok((Element::Class(class_name(&text)?), next)),
+                '=' => Ok((Element::Equiv(one_char(&text)?), next)),
+                _ => Ok((Element::Char(one_char(&text)?), next)),
             };
         }
         j += 1;
     }
     Err(RegexError::UnmatchedBracket)
 }
+
 fn one_char(text: &str) -> Result<char, RegexError> {
     let mut cs = text.chars();
     match (cs.next(), cs.next()) {
@@ -117,7 +149,7 @@ mod tests {
 
     fn go(s: &str) -> Result<(bool, Vec<ClassItem>, usize), RegexError> {
         let c: Vec<char> = s.chars().collect();
-        parse_bracket(&c, 1).map(|(set, n)| (set.negate, set.items, n))
+        parse_bracket(&c, 1, false).map(|(set, n)| (set.negate, set.items, n))
     }
 
     #[test]
@@ -135,6 +167,12 @@ mod tests {
         );
         let (_, items, _) = go("[[.a.]b]").unwrap();
         assert_eq!(items, vec![ClassItem::Ch('a'), ClassItem::Ch('b')]);
+        let (_, items, _) = go("[[.a.]-c]").unwrap();
+        assert_eq!(items, vec![ClassItem::Range('a', 'c')]);
+        let (_, items, _) = go("[%--]").unwrap();
+        assert_eq!(items, vec![ClassItem::Range('%', '-')]);
+        let (_, items, _) = go("[a-]").unwrap();
+        assert_eq!(items, vec![ClassItem::Ch('a'), ClassItem::Ch('-')]);
     }
 
     #[test]
@@ -145,6 +183,9 @@ mod tests {
         assert_eq!(go("[h[=").unwrap_err(), RegexError::UnmatchedBracket);
         assert_eq!(go("[[:nope:]]").unwrap_err(), RegexError::BadClassName);
         assert_eq!(go("[z-a]").unwrap_err(), RegexError::BadRange);
+        assert_eq!(go("[a-c-e]").unwrap_err(), RegexError::BadRange);
+        assert_eq!(go("[a-[:digit:]]").unwrap_err(), RegexError::BadRange);
+        assert_eq!(go("[[=a=]-c]").unwrap_err(), RegexError::BadRange);
         assert_eq!(go("[[.ab.]]").unwrap_err(), RegexError::BadCollate);
     }
 }
