@@ -51,6 +51,7 @@ pub fn run_global(ed: &mut Editor, isglobal: bool, matching: bool) -> ArmResult 
     };
     ed.snapshot();
     while let Some(addr) = ed.active.next() {
+        super::signal::check()?;
         ed.buffer.set_current(addr).map_err(super::buf_err)?;
         ed.cmd.clone_from(&list);
         ed.pos = 0;
