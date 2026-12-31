@@ -118,4 +118,21 @@ mod tests {
         e.second = 1;
         assert_eq!(arm(&mut e, false), Err(CommandError::Message("Redirection not allowed")));
     }
+
+    #[test]
+    fn a_filter_the_shell_cannot_read_leaves_the_lines_alone() {
+        let mut e = Editor::new(Options::default(), Box::new(std::io::Cursor::new("")));
+        e.buffer.load(["a", "b"]);
+        e.addr_cnt = 2;
+        e.opts.silent = true;
+        for (cmd, lines) in [
+            ("sed 's/a/b/\n", ["a", "b"]),
+            ("sed 's/a/b/' # x\n", ["b", "b"]),
+        ] {
+            (e.first, e.second) = (1, 2);
+            (e.cmd, e.pos) = (cmd.into(), 0);
+            assert_eq!(arm(&mut e, false).is_ok(), lines[0] == "b");
+            assert_eq!(e.buffer.lines(), lines.map(String::from));
+        }
+    }
 }

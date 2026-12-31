@@ -54,7 +54,23 @@ pub fn shell_write(cmd: &str, data: &[u8]) -> io::Result<()> {
 /// Run `cmd` with `sh -c`, feed `data` to its standard input, and return
 /// its standard output and standard error together, in the order they were
 /// produced (the `cmd > tmpfile 2>&1` filter in command_shell).
+///
+/// A syntax error goes to standard error and is an error here. GNU ed fails
+/// then too, because the shell never got to create the file.
 pub fn shell_filter(cmd: &str, data: &[u8]) -> io::Result<Vec<u8>> {
+    // The shell reads the whole group before it runs any of it. So the empty
+    // line comes first, unless the command cannot be read.
+    let output = run_filter(&format!("{{ echo; {cmd}\n}}"), data)?;
+    match output.strip_prefix(b"\n") {
+        Some(rest) => Ok(rest.to_vec()),
+        None => {
+            io::stderr().write_all(&output)?;
+            Err(io::Error::other("syntax error"))
+        }
+    }
+}
+
+fn run_filter(cmd: &str, data: &[u8]) -> io::Result<Vec<u8>> {
     let path = std::env::temp_dir().join(format!(
         "ed-rs-filter-{}-{}",
         std::process::id(),
