@@ -36,7 +36,11 @@ pub fn next_matching_node_addr(
         } else {
             addr - 1
         };
-        if addr != 0 && buffer.line(addr).is_ok_and(|text| re.is_match(text)) {
+        if addr != 0
+            && buffer
+                .line(addr)
+                .is_ok_and(|text| re.is_match(&nul_to_newline(text)))
+        {
             return Ok((addr, used));
         }
         if addr == start {
@@ -44,6 +48,16 @@ pub fn next_matching_node_addr(
         }
     }
     Err(CommandError::Message("No match"))
+}
+
+/// Ports regex.c `nul_to_newline`: regexec gets a newline for every NUL, so
+/// `[[:space:]]` matches one. No offset changes.
+pub fn nul_to_newline(text: &str) -> std::borrow::Cow<'_, str> {
+    if text.contains('\0') {
+        text.replace('\0', "\n").into()
+    } else {
+        text.into()
+    }
 }
 
 #[cfg(test)]

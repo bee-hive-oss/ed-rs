@@ -6,6 +6,7 @@
 
 use super::editor::Editor;
 use super::ArmResult;
+use crate::regex::search::nul_to_newline;
 
 /// Fill `ed.active` with lines in the default range whose match equals `matching`.
 pub fn build_active(ed: &mut Editor, matching: bool) -> Result<(), super::CommandError> {
@@ -17,7 +18,8 @@ pub fn build_active(ed: &mut Editor, matching: bool) -> Result<(), super::Comman
     ed.active.clear();
     let (from, to) = (ed.first, ed.second);
     for addr in from..=to {
-        let hit = re.is_match(ed.buffer.line(addr).map_err(super::buf_err)?);
+        let text = ed.buffer.line(addr).map_err(super::buf_err)?;
+        let hit = re.is_match(&nul_to_newline(text));
         if hit == matching {
             ed.active.push(addr);
         }
@@ -85,5 +87,14 @@ mod tests {
         assert_eq!(arm(&mut e, false).unwrap(), Status::Ok);
         assert_eq!(e.buffer.lines(), &["bar".to_string()]);
         assert!(e.buffer.has_snapshot());
+    }
+
+    #[test]
+    fn a_nul_is_white_space() {
+        let mut e = Editor::new(Options::default(), Box::new(std::io::Cursor::new("")));
+        e.buffer.load(["a\0b", "ab"]);
+        e.cmd = "/[[:space:]]/s/[[:space:]]b/&!/\n".into();
+        assert_eq!(arm(&mut e, false).unwrap(), Status::Ok);
+        assert_eq!(e.buffer.lines(), ["a\0b!".to_string(), "ab".into()]);
     }
 }
