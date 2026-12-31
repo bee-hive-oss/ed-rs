@@ -115,7 +115,12 @@ fn load_file(ed: &mut Editor, file: &str) -> Boot {
     Boot::Ok
 }
 
+/// Go to the first or last line that matches `re`. Like GNU ed, do not even
+/// look at `re` when the buffer is empty.
 fn apply_re(ed: &mut Editor, re: &StartRegexp, file: &str, extended: bool, quiet: bool) -> Boot {
+    if ed.buffer.is_empty() {
+        return Boot::Ok;
+    }
     let _ = ed.buffer.set_current(0);
     let (forward, pat) = match re {
         StartRegexp::Forward(pat) => (true, pat.as_str()),
@@ -123,13 +128,14 @@ fn apply_re(ed: &mut Editor, re: &StartRegexp, file: &str, extended: bool, quiet
     };
     let text = if forward { format!("/{pat}") } else { format!("?{pat}") };
     let found = crate::regex::search::next_matching_node_addr(&ed.buffer, &mut ed.regex, &text, extended);
-    if let Ok((addr, _)) = found {
-        if (1..=ed.buffer.len()).contains(&addr) {
+    match found {
+        Ok((addr, _)) => {
             let _ = ed.buffer.set_current(addr);
             return Boot::Ok;
         }
+        Err(err) => ed.errmsg = err.message().to_string(),
     }
-    let fallback = if forward { 1.min(ed.buffer.len()) } else { ed.buffer.len() };
+    let fallback = if forward { 1 } else { ed.buffer.len() };
     let _ = ed.buffer.set_current(fallback);
     if !quiet {
         let shown = if forward { format!("+/{pat}") } else { format!("+?{pat}") };
@@ -145,5 +151,25 @@ fn stdin_reader() -> Box<dyn BufRead> {
     match io::stdin().as_fd().try_clone_to_owned() {
         Ok(fd) => Box::new(BufReader::with_capacity(1, std::fs::File::from(fd))),
         Err(_) => Box::new(BufReader::new(io::stdin())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_re, Boot};
+    use crate::cli::{Options, StartRegexp};
+    use crate::commands::editor::Editor;
+
+    #[test]
+    fn a_start_search_that_fails_is_the_last_error_unless_the_buffer_is_empty() {
+        let mut ed = Editor::new(Options::default(), Box::new(std::io::empty()));
+        let re = StartRegexp::Backward("zz".into());
+        assert!(matches!(apply_re(&mut ed, &re, "f", false, true), Boot::Ok));
+        assert_eq!(ed.errmsg, "");
+        ed.buffer.load(["a", "b"]);
+        apply_re(&mut ed, &re, "f", false, true);
+        assert_eq!((ed.errmsg.as_str(), ed.buffer.current()), ("No match", 2));
+        apply_re(&mut ed, &StartRegexp::Forward("a".into()), "f", false, true);
+        assert_eq!(ed.buffer.current(), 1);
     }
 }

@@ -34,18 +34,8 @@ pub fn write_file(
     out: &mut dyn Write,
 ) -> Result<usize, CommandError> {
     let (from, to) = range;
-    let encode: fn(&str) -> Vec<u8> = crate::io::bytes::encode;
-    let mut bytes = Vec::new();
+    let bytes = encode_lines(lines, unterminated_last, range);
     let count = if from > 0 && from <= to { to - from + 1 } else { 0 };
-    let last = lines.len();
-    if from > 0 && from <= to && from <= last {
-        for addr in from..=to.min(last) {
-            bytes.extend(encode(&lines[addr - 1]));
-            if !(unterminated_last && addr == last) {
-                bytes.push(b'\n');
-            }
-        }
-    }
     if let Some(cmd) = name.strip_prefix('!') {
         crate::io::shell::shell_write(cmd, &bytes).map_err(shell_err)?;
     } else {
@@ -75,7 +65,24 @@ pub fn write_file(
     Ok(count)
 }
 
-fn shell_err(err: std::io::Error) -> CommandError {
+/// The bytes [`write_file`] writes for `range`.
+pub fn encode_lines(lines: &[String], unterminated_last: bool, range: (usize, usize)) -> Vec<u8> {
+    let (from, to) = range;
+    let last = lines.len();
+    let mut bytes = Vec::new();
+    if from > 0 && from <= to && from <= last {
+        for addr in from..=to.min(last) {
+            bytes.extend(crate::io::bytes::encode(&lines[addr - 1]));
+            if !(unterminated_last && addr == last) {
+                bytes.push(b'\n');
+            }
+        }
+    }
+    bytes
+}
+
+/// The error text for a command that did not take what was written to it.
+pub fn shell_err(err: std::io::Error) -> CommandError {
     let msg = match err.kind() {
         std::io::ErrorKind::NotFound => "Cannot open output file",
         std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::WriteZero => "Cannot write file",

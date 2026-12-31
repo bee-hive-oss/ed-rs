@@ -72,7 +72,23 @@ pub fn read_file(
     out: &mut dyn Write,
 ) -> Result<ReadOutcome, CommandError> {
     let (data, read_only) = load_bytes(name, buffer.is_modified())?;
-    let split = split_lines(&data, strip_cr, bin.isbinary);
+    let lines = add_bytes(buffer, bin, &data, addr, strip_cr, scripted, out)?;
+    Ok(ReadOutcome { lines, read_only })
+}
+
+/// The part of [`read_file`] after the read, also for the output of a
+/// filter: add `data` to the buffer after `addr`, print what read_stream
+/// prints, and return the number of lines added.
+pub fn add_bytes(
+    buffer: &mut Buffer,
+    bin: &mut BinaryState,
+    data: &[u8],
+    addr: usize,
+    strip_cr: bool,
+    scripted: bool,
+    out: &mut dyn Write,
+) -> Result<usize, CommandError> {
+    let split = split_lines(data, strip_cr, bin.isbinary);
     let appended = addr == buffer.len();
     let was_unterminated = bin.unterminated;
     let was_binary = bin.isbinary;
@@ -99,7 +115,7 @@ pub fn read_file(
         }
         let _ = writeln!(out, "{total}");
     }
-    Ok(ReadOutcome { lines: n, read_only })
+    Ok(n)
 }
 
 struct Split {
