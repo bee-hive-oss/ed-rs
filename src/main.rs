@@ -39,15 +39,15 @@ fn apply(action: cli::Action) -> i32 {
             commands::run(opts)
         }
         cli::Action::Help(text) => {
-            print!("{text}");
+            io::out::print(&text);
             0
         }
         cli::Action::Version(text) => {
-            print!("{text}");
+            io::out::print(&text);
             0
         }
         cli::Action::Error(text) => {
-            eprint!("{text}");
+            io::out::eprint(&text);
             1
         }
     }

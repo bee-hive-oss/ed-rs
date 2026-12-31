@@ -4,6 +4,7 @@
 
 use super::editor::Editor;
 use super::Status;
+use crate::io::out::{eprint, print};
 use std::io::{self, Write};
 use std::os::fd::AsFd;
 
@@ -42,11 +43,11 @@ pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
         let _ = io::stdout().flush();
         let _ = io::stderr().flush();
         if status < 0 && ed.verbose {
-            println!("{}", ed.errmsg);
+            print(&format!("{}\n", ed.errmsg));
             let _ = io::stdout().flush();
         }
         if ed.prompt_on {
-            print!("{}", ed.prompt_str);
+            print(&ed.prompt_str);
             let _ = io::stdout().flush();
         }
         let line = match crate::io::stdin_line::get_stdin_line(&mut *ed.stdin, &mut ed.linenum) {
@@ -73,7 +74,7 @@ pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
         if status == Status::Quit as i32 {
             return err_status;
         }
-        println!("?");
+        print("?\n");
         if !loose && err_status == 0 {
             err_status = 1;
         }
@@ -83,13 +84,13 @@ pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
         }
         if stdin_is_regular_file() {
             if ed.verbose {
-                println!("script, line {}: {}", ed.linenum, ed.errmsg);
+                print(&format!("script, line {}: {}\n", ed.linenum, ed.errmsg));
             }
             return if status == Status::Fatal as i32 { 1 } else { err_status };
         }
         if status == Status::Fatal as i32 {
             if ed.verbose {
-                println!("{}", ed.errmsg);
+                print(&format!("{}\n", ed.errmsg));
             }
             return 1;
         }
@@ -118,7 +119,7 @@ fn end_of_input(ed: &Editor, loose: bool, err_status: &mut i32) -> i32 {
 fn note_readonly(ed: &mut Editor) {
     if ed.read_only && ed.buffer.is_modified() {
         ed.read_only = false;
-        eprintln!("{}: warning: read-only file", ed.def_filename);
+        eprint(&format!("{}: warning: read-only file\n", ed.def_filename));
     }
 }
 
@@ -135,8 +136,7 @@ fn handle_signals(ed: &mut Editor) -> Option<i32> {
         return Some(save_on_hangup(ed));
     }
     if super::signal::take_interrupt() {
-        println!();
-        println!("?");
+        print("\n?\n");
         let _ = io::stdout().flush();
         ed.errmsg = "Interrupt".to_string();
     }
@@ -172,7 +172,7 @@ fn write_hup(ed: &Editor, path: &std::path::Path) -> bool {
         false,
         range,
         ed.opts.silent,
-        &mut io::stdout(),
+        &mut crate::io::out::stdout(),
     )
     .is_ok()
 }

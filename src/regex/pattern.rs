@@ -23,7 +23,7 @@ use crate::commands::CommandError;
 pub fn extract_pattern(input: &str, delimiter: char) -> Result<(String, usize), CommandError> {
     let b = input.as_bytes();
     let mut i = 0;
-    while i < b.len() && !stop(b[i], delimiter) {
+    while i < b.len() && !matches!(b[i], b'\n' | 0) && !input[i..].starts_with(delimiter) {
         if b[i] == b'[' {
             let Some(end) = class_end(b, i + 1) else {
                 return Err(CommandError::Message("Unbalanced brackets ([])"));
@@ -35,13 +35,9 @@ pub fn extract_pattern(input: &str, delimiter: char) -> Result<(String, usize), 
                 return Err(CommandError::Message("Trailing backslash (\\)"));
             }
         }
-        i += 1;
+        i += input[i..].chars().next().map_or(1, char::len_utf8);
     }
     Ok((input[..i].to_string(), i))
-}
-
-fn stop(c: u8, delimiter: char) -> bool {
-    c == b'\n' || c == 0 || (delimiter.is_ascii() && c == delimiter as u8)
 }
 
 /// Index of the closing `]`, or None. `start` is the byte after `[`.
@@ -98,6 +94,9 @@ mod tests {
         assert_eq!(ok("[[.a.]b]/x").0, "[[.a.]b]");
         assert_eq!(ok("[[=a=]]/x").0, "[[=a=]]");
         assert_eq!(ok("[^/]/x").0, "[^/]");
+        // One char per byte: these are the bytes 0xa7 and 0xe9.
+        let latin = extract_pattern("a\u{e9}\\\u{a7}[\u{a7}]\u{a7}b", '\u{a7}').unwrap();
+        assert_eq!(latin, ("a\u{e9}\\\u{a7}[\u{a7}]".into(), 10));
         assert_eq!(extract_pattern("[abc", '/').unwrap_err(), Message("Unbalanced brackets ([])"));
         assert_eq!(extract_pattern("[]/x", '/').unwrap_err(), Message("Unbalanced brackets ([])"));
         assert_eq!(extract_pattern("[[:alpha:]", '/').unwrap_err(), Message("Unbalanced brackets ([])"));

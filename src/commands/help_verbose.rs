@@ -15,7 +15,7 @@ pub fn arm(ed: &mut Editor, _isglobal: bool) -> ArmResult {
     super::args::get_command_suffix(ed)?;
     ed.verbose = !ed.verbose;
     if ed.verbose && !ed.errmsg.is_empty() {
-        println!("{}", ed.errmsg);
+        crate::io::out::print(&format!("{}\n", ed.errmsg));
     }
     Ok(super::Status::Ok)
 }

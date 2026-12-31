@@ -36,7 +36,7 @@ pub fn start(opts: Options) -> i32 {
             Boot::Initial => {
                 initial_error = true;
                 if !ed.opts.quiet {
-                    eprintln!("{file}: {}", ed.errmsg);
+                    crate::io::out::eprint(&format!("{file}: {}\n", ed.errmsg));
                 }
             }
             Boot::Ok => {}
@@ -86,7 +86,7 @@ fn load_file(ed: &mut Editor, file: &str) -> Boot {
     let start_re = ed.opts.start_regexp.clone();
     let read = {
         let Editor { buffer, bin, .. } = &mut *ed;
-        crate::io::read::read_file(buffer, bin, file, 0, strip, silent, &mut io::stdout())
+        crate::io::read::read_file(buffer, bin, file, 0, strip, silent, &mut crate::io::out::stdout())
     };
     let out = match read {
         Ok(out) => out,
@@ -133,7 +133,7 @@ fn apply_re(ed: &mut Editor, re: &StartRegexp, file: &str, extended: bool, quiet
     let _ = ed.buffer.set_current(fallback);
     if !quiet {
         let shown = if forward { format!("+/{pat}") } else { format!("+?{pat}") };
-        eprintln!("{shown}: {file}: No match found.");
+        crate::io::out::eprint(&format!("{shown}: {file}: No match found.\n"));
     }
     if interactive() { Boot::Ok } else { Boot::Exit(1) }
 }

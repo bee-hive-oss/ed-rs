@@ -75,10 +75,9 @@ fn percent(cmd: &str, pos: usize, delim: char, isglobal: bool) -> bool {
     if !cmd[pos..].starts_with('%') {
         return false;
     }
-    let n = pos + 1;
-    let b = cmd.as_bytes();
-    let nxt = b.get(n).copied().unwrap_or(0);
-    nxt == delim as u8 || (nxt == b'\n' && (!isglobal || b.get(n + 1).copied().unwrap_or(0) == 0))
+    let rest = &cmd[pos + 1..];
+    let end = rest.strip_prefix('\n').is_some_and(|more| !isglobal || more.is_empty());
+    rest.starts_with(delim) || end
 }
 
 #[cfg(test)]
@@ -103,6 +102,10 @@ mod tests {
         assert_eq!(pos, 2);
         let mut st = RegexState { replacement: Some("Z".into()), ..RegexState::default() };
         let mut cmd = "/%/".to_string();
+        let mut pos = 0;
+        extract_replacement(&mut st, &mut cmd, &mut pos, false, &mut || None).unwrap();
+        assert_eq!(st.replacement.as_deref(), Some("Z"));
+        let mut cmd = "\u{a7}%\u{a7}".to_string();
         let mut pos = 0;
         extract_replacement(&mut st, &mut cmd, &mut pos, false, &mut || None).unwrap();
         assert_eq!(st.replacement.as_deref(), Some("Z"));

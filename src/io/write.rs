@@ -57,15 +57,15 @@ pub fn write_file(
             .append(append)
             .open(to_path(name))
             .map_err(|err| {
-                crate::io::read::show_strerror(name, &err, &mut std::io::stderr());
+                crate::io::read::show_strerror(name, &err, &mut crate::io::out::stderr());
                 CommandError::Message("Cannot open output file")
             })?;
         file.write_all(&bytes).map_err(|err| {
-            crate::io::read::show_strerror(name, &err, &mut std::io::stderr());
+            crate::io::read::show_strerror(name, &err, &mut crate::io::out::stderr());
             CommandError::Message("Cannot write file")
         })?;
         file.flush().map_err(|err| {
-            crate::io::read::show_strerror(name, &err, &mut std::io::stderr());
+            crate::io::read::show_strerror(name, &err, &mut crate::io::out::stderr());
             CommandError::Message("Cannot close output file")
         })?;
     }

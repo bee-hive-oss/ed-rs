@@ -33,7 +33,7 @@ pub fn print_lines(ed: &mut Editor, from: usize, to: usize, pflags: PFlags) -> R
         let text = ed.buffer.line(addr).unwrap_or("").to_string();
         ed.buffer.set_current(addr).map_err(|_| CommandError::InvalidAddress)?;
         let rendered = render(&text, addr, pflags, traditional, cols);
-        crate::io::bytes::write_text(&mut std::io::stdout(), &rendered)
+        crate::io::bytes::write_text(&mut crate::io::out::stdout(), &rendered)
             .map_err(|err| CommandError::Io(err.kind()))?;
     }
     Ok(())

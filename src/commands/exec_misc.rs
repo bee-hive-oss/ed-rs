@@ -17,7 +17,7 @@ pub fn arm_quit(ed: &mut Editor, force: bool) -> ArmResult {
 /// '=': `args::get_command_suffix`, then `equal::print_line_number`.
 pub fn arm_equal(ed: &mut Editor) -> ArmResult {
     super::args::get_command_suffix(ed)?;
-    super::equal::print_line_number(ed.addr_cnt, ed.second, ed.buffer.len(), &mut std::io::stdout())?;
+    super::equal::print_line_number(ed.addr_cnt, ed.second, ed.buffer.len(), &mut crate::io::out::stdout())?;
     Ok(super::Status::Ok)
 }
 
@@ -32,7 +32,7 @@ pub fn arm_f(ed: &mut Editor) -> ArmResult {
     if !name.is_empty() {
         ed.read_only = false;
     }
-    super::filename::command_f(&name, &mut ed.def_filename, ed.opts.traditional, &mut std::io::stdout())?;
+    super::filename::command_f(&name, &mut ed.def_filename, ed.opts.traditional, &mut crate::io::out::stdout())?;
     Ok(super::Status::Ok)
 }
 
