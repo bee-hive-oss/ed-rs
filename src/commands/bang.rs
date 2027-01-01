@@ -6,17 +6,19 @@
 
 use super::editor::Editor;
 use super::ArmResult;
+use std::io::Write;
 
 /// '!': `io::shellcmd::get_shell_command`. With no address run it with
 /// `io::shell::shell_system` (`Message("Can't create shell process")` on
 /// failure) and print "!" and a newline unless `ed.opts.silent`. With an
 /// address, filter the range: `range::set_addr_range2`; a `<` or `>` in
-/// the command is `Message("Redirection not allowed")`; send the range
-/// (encoded with `io::bytes::encode`) through `io::shell::shell_filter`
-/// and decode the output with `io::bytes::decode`; unless `isglobal` take an undo
-/// snapshot with `ed.snapshot()`; delete the range (with the cut buffer as delete does) and add
-/// the output lines in its place, then if the current line is 0 and the
-/// buffer is not empty make it 1. Print the byte count unless silent.
+/// the command is `Message("Redirection not allowed")`; send the range (the
+/// bytes `w` would write) through `io::shell::shell_filter` and print their
+/// number unless silent; unless `isglobal` take an undo snapshot with
+/// `ed.snapshot()`; delete the range (with the cut buffer as delete does) and
+/// add the output in its place with `io::read::add_bytes`, which prints what
+/// `r` would print. Then if the current line is 0 and the buffer is not
+/// empty make it 1.
 ///
 /// Clear `ed.bin.unterminated` when this changes the last line or adds
 /// lines after it (in C that line node is then no longer the unterminated
@@ -37,11 +39,11 @@ pub fn arm(ed: &mut Editor, isglobal: bool) -> ArmResult {
         return Err(super::CommandError::Message("Redirection not allowed"));
     }
     let (from, to) = (ed.first, ed.second);
-    let filtered = crate::io::shell::shell_filter(text, &range_bytes(ed, from, to))
-        .map_err(|_| super::CommandError::Message("Can't create shell process"))?;
-    let lines = output_lines(&filtered);
+    let unterminated_last = ed.bin.isbinary && ed.bin.unterminated;
+    let input = crate::io::write::encode_lines(ed.buffer.lines(), unterminated_last, (from, to));
+    let output = crate::io::shell::shell_filter(text, &input).map_err(crate::io::write::shell_err)?;
     if !ed.opts.silent {
-        println!("{}", filtered.len());
+        let _ = writeln!(std::io::stdout(), "{}", input.len());
     }
     if !isglobal {
         ed.snapshot();
@@ -54,43 +56,21 @@ pub fn arm(ed: &mut Editor, isglobal: bool) -> ArmResult {
     ed.buffer.delete(from, to).map_err(super::buf_err)?;
     let cur = ed.buffer.current();
     let at = cur - usize::from(cur >= from);
-    let added = lines.len();
-    ed.buffer.append(at, lines).map_err(super::buf_err)?;
+    if to == old_len {
+        ed.bin.unterminated = false;
+    }
+    let (strip, silent) = (ed.opts.strip_trailing_cr, ed.opts.silent);
+    let added = {
+        let Editor { buffer, bin, .. } = &mut *ed;
+        crate::io::read::add_bytes(buffer, bin, &output, at, strip, silent, &mut std::io::stdout())?
+    };
     if ed.buffer.current() == 0 && !ed.buffer.is_empty() {
         ed.buffer.set_current(1).map_err(super::buf_err)?;
     }
     if isglobal {
         ed.active.on_insert(at, added);
     }
-    if to == old_len {
-        ed.bin.unterminated = false;
-    }
     Ok(super::Status::Ok)
-}
-
-fn range_bytes(ed: &Editor, from: usize, to: usize) -> Vec<u8> {
-    let encode: fn(&str) -> Vec<u8> = crate::io::bytes::encode;
-    let mut raw = Vec::new();
-    for addr in from..=to {
-        if let Ok(line) = ed.buffer.line(addr) {
-            raw.extend(encode(line));
-            raw.push(b'\n');
-        }
-    }
-    raw
-}
-
-fn output_lines(bytes: &[u8]) -> Vec<String> {
-    let decode: fn(&[u8]) -> String = crate::io::bytes::decode;
-    let text = decode(bytes);
-    if text.is_empty() {
-        return Vec::new();
-    }
-    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-    if text.ends_with('\n') {
-        lines.pop();
-    }
-    lines
 }
 
 #[cfg(test)]
@@ -111,6 +91,12 @@ mod tests {
         e.opts.silent = true;
         assert_eq!(arm(&mut e, false).unwrap(), Status::Ok);
         assert_eq!(e.buffer.lines(), ["a".to_string(), "b".into(), "c".into()]);
+        assert!(!e.bin.isbinary);
+        e.pos = 0;
+        e.cmd = "tail -c 0; printf 'x\\0y'\n".into();
+        assert_eq!(arm(&mut e, false).unwrap(), Status::Ok);
+        assert_eq!(e.buffer.lines(), ["x\0y".to_string(), "c".into()]);
+        assert!(e.bin.isbinary);
         e.pos = 0;
         e.cmd = "cat >x\n".into();
         e.addr_cnt = 1;

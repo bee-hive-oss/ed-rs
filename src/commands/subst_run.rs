@@ -11,7 +11,9 @@ use super::CommandError;
 /// `ed.regex.subst`, `ed.regex.replacement`, and `snum`. When it returns
 /// new text, replace that line with the lines of the new text (split on
 /// newline) using `ed.buffer.replace`, keep going after the inserted
-/// lines, and make the last new line current. When `isglobal`, call
+/// lines, and make the last new line current. Each line that is replaced
+/// goes to the cut buffer, as in C, where delete_lines yanks it, so the last
+/// one stays there. When `isglobal`, call
 /// `ed.active.on_delete` and `ed.active.on_insert` for each replaced line.
 /// If no line changed: `Message("No match")` unless `isglobal`, where it
 /// is not an error. Mark the buffer modified when something changed.
@@ -55,6 +57,7 @@ pub fn search_and_replace(
                 if addr == old_len {
                     ed.bin.unterminated = false;
                 }
+                ed.cut = vec![line];
                 found = true;
                 addr = ed.buffer.current() + 1;
             }
@@ -67,4 +70,26 @@ pub fn search_and_replace(
         ed.buffer.set_modified(true);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::search_and_replace;
+    use crate::cli::Options;
+    use crate::commands::editor::Editor;
+
+    #[test]
+    fn the_last_replaced_line_goes_to_the_cut_buffer() {
+        let mut e = Editor::new(Options::default(), Box::new(std::io::empty()));
+        e.buffer.load(["a1", "a2", "b"]);
+        e.cut = vec!["old".to_string()];
+        e.regex.set_subst_regex("x", false, false).unwrap();
+        e.regex.replacement = Some("X".to_string());
+        assert!(search_and_replace(&mut e, 1, 3, 1, false).is_err());
+        assert_eq!(e.cut, ["old".to_string()]);
+        e.regex.set_subst_regex("a", false, false).unwrap();
+        search_and_replace(&mut e, 1, 3, 1, false).unwrap();
+        assert_eq!(e.buffer.line(2).unwrap(), "X2");
+        assert_eq!(e.cut, ["a2".to_string()]);
+    }
 }

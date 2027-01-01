@@ -16,8 +16,9 @@ use super::ArmResult;
 /// Err). A bare newline skips the line. `&` reruns the previous command
 /// list (`Message("No previous command")` if none). Otherwise join
 /// continuation lines and keep it as the command list. Run the list with
-/// `exec::exec_command(ed, true)` as `run_global` does. Clear `ed.pflags`
-/// so the dispatcher does not print again.
+/// `exec::exec_command(ed, true)` as `run_global` does. At the end put the
+/// suffix flags back in `ed.pflags`: the dispatcher then prints the current
+/// line with them, as after any other command.
 pub fn run_global_interactive(ed: &mut Editor, isglobal: bool, matching: bool) -> ArmResult {
     if isglobal {
         return Err(super::CommandError::Message("Cannot nest global commands"));
@@ -55,11 +56,32 @@ pub fn run_global_interactive(ed: &mut Editor, isglobal: bool, matching: bool) -
             }
         }
     }
-    ed.pflags = super::PFlags::default();
+    ed.pflags = flags;
     Ok(super::Status::Ok)
 }
 
 /// 'G' arm: [`run_global_interactive`] with `matching` true.
 pub fn arm(ed: &mut Editor, isglobal: bool) -> ArmResult {
     run_global_interactive(ed, isglobal, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::arm;
+    use crate::cli::Options;
+    use crate::commands::editor::Editor;
+    use crate::commands::Status;
+
+    #[test]
+    fn the_suffix_is_left_for_the_dispatcher() {
+        let mut e = Editor::new(Options::default(), Box::new(std::io::Cursor::new("k\n1ka\n")));
+        e.buffer.load(["a", "b"]);
+        e.cmd = "/a/n\n".into();
+        assert_eq!(arm(&mut e, false).unwrap(), Status::Err);
+        assert!(!e.pflags.n);
+        e.pos = 0;
+        e.cmd = "/a/n\n".into();
+        assert_eq!(arm(&mut e, false).unwrap(), Status::Ok);
+        assert!(e.pflags.n);
+    }
 }
