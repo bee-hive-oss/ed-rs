@@ -143,7 +143,7 @@ fn handle_signals(ed: &mut Editor) -> Option<i32> {
     None
 }
 
-fn save_on_hangup(ed: &Editor) -> i32 {
+fn save_on_hangup(ed: &mut Editor) -> i32 {
     let dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     let result = super::signal::save_hup(
@@ -159,7 +159,7 @@ fn save_on_hangup(ed: &Editor) -> i32 {
     }
 }
 
-fn write_hup(ed: &Editor, path: &std::path::Path) -> bool {
+fn write_hup(ed: &mut Editor, path: &std::path::Path) -> bool {
     use std::os::unix::ffi::OsStrExt;
     let name = crate::io::bytes::decode(path.as_os_str().as_bytes());
     let unterminated_last = ed.bin.isbinary && ed.bin.unterminated;
