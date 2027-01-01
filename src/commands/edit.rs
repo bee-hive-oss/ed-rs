@@ -39,7 +39,7 @@ pub fn edit_file(ed: &mut Editor, _isglobal: bool) -> ArmResult {
         0,
         strip,
         scripted,
-        &mut std::io::stdout(),
+        &mut crate::io::out::stdout(),
     )?;
     ed.read_only = outcome.read_only;
     ed.buffer.clear_snapshot();

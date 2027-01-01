@@ -49,7 +49,7 @@ pub fn write_lines(ed: &mut Editor, _isglobal: bool, append: bool) -> ArmResult 
         append,
         (from, to),
         scripted,
-        &mut std::io::stdout(),
+        &mut crate::io::out::stdout(),
     )?;
     if written == len && !name.starts_with('!') {
         ed.buffer.set_modified(false);

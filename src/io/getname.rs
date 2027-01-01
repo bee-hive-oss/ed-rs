@@ -107,8 +107,8 @@ pub fn get_filename(
 }
 
 fn home_dir() -> Option<String> {
-    let home = std::env::var("HOME").ok()?;
-    (!home.is_empty()).then_some(home)
+    let home = std::env::var_os("HOME")?;
+    (!home.is_empty()).then(|| crate::io::bytes::decode(home.as_encoded_bytes()))
 }
 
 fn forbidden_control(c: char) -> bool {
@@ -137,6 +137,20 @@ mod tests {
                 Err(CommandError::Message("Invalid filename")),
             );
         }
+    }
+
+    /// The bytes of HOME are kept, also when they are not UTF-8.
+    #[test]
+    fn a_leading_tilde_becomes_the_bytes_of_home() {
+        use std::os::unix::ffi::OsStrExt;
+        let old = std::env::var_os("HOME");
+        std::env::set_var("HOME", std::ffi::OsStr::from_bytes(b"/tmp/j\xc3\xbcrgen\xe9"));
+        let name = get_filename(&mut ed("~/f\n"), false);
+        match old {
+            Some(home) => std::env::set_var("HOME", home),
+            None => std::env::remove_var("HOME"),
+        }
+        assert_eq!(crate::io::bytes::encode(&name.unwrap()), b"/tmp/j\xc3\xbcrgen\xe9/f");
     }
 
     #[test]

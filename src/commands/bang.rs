@@ -28,7 +28,7 @@ pub fn arm(ed: &mut Editor, isglobal: bool) -> ArmResult {
         crate::io::shell::shell_system(text)
             .map_err(|_| super::CommandError::Message("Can't create shell process"))?;
         if !ed.opts.silent {
-            println!("!");
+            crate::io::out::print("!\n");
         }
         return Ok(super::Status::Ok);
     }

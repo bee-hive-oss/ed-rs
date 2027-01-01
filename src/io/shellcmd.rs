@@ -4,7 +4,7 @@
 
 use crate::commands::editor::Editor;
 use crate::commands::CommandError;
-use std::io::{self, Write};
+use std::io::Write;
 
 /// Ports main_loop.c `get_shell_command`.
 ///
@@ -81,9 +81,8 @@ pub fn get_shell_command(ed: &mut Editor) -> Result<String, CommandError> {
     ed.shell_cmd = buf;
     if replacement {
         let shown = ed.shell_cmd.strip_prefix('!').unwrap_or(&ed.shell_cmd);
-        let mut out = io::stdout();
-        let _ = writeln!(out, "{shown}");
-        let _ = out.flush();
+        crate::io::out::print(&format!("{shown}\n"));
+        let _ = crate::io::out::stdout().flush();
     }
     Ok(ed.shell_cmd.clone())
 }

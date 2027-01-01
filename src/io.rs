@@ -6,6 +6,7 @@
 pub mod bytes;
 pub mod extended;
 pub mod getname;
+pub mod out;
 pub mod read;
 pub mod shell;
 pub mod shellcmd;

@@ -55,7 +55,7 @@ fn show(ed: &mut Editor, own: PFlags, kind: Kind) -> ArmResult {
             Kind::List => super::list::list_lines(ed.buffer.lines(), from, to, traditional, cols, &mut buf)?,
         };
         let text = String::from_utf8(buf).map_err(|_| CommandError::Io(std::io::ErrorKind::InvalidData))?;
-        crate::io::bytes::write_text(&mut std::io::stdout(), &text)
+        crate::io::bytes::write_text(&mut crate::io::out::stdout(), &text)
             .map_err(|err| CommandError::Io(err.kind()))?;
         ed.buffer.set_current(cur).map_err(|_| CommandError::InvalidAddress)?;
     }

@@ -40,7 +40,7 @@ pub fn arm(ed: &mut Editor, isglobal: bool) -> ArmResult {
         addr,
         strip,
         scripted,
-        &mut std::io::stdout(),
+        &mut crate::io::out::stdout(),
     )?;
     if outcome.lines > 0 {
         ed.buffer.set_modified(true);
