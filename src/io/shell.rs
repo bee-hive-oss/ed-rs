@@ -7,6 +7,7 @@
 
 #![allow(dead_code)]
 
+use crate::commands::signal;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -23,13 +24,15 @@ fn sh(cmd: &str) -> Command {
 
 /// Run `cmd` with `sh -c` and return its standard output (popen "r").
 /// Standard input and error are inherited. Wait for it to finish.
+/// An error when Ctrl-C stopped it, so that nothing is read.
 pub fn shell_read(cmd: &str) -> io::Result<Vec<u8>> {
-    Ok(sh(cmd)
+    let output = sh(cmd)
         .stdin(Stdio::inherit())
         .stderr(Stdio::inherit())
         .stdout(Stdio::piped())
-        .output()?
-        .stdout)
+        .output()?;
+    stopped_by_signal()?;
+    Ok(output.stdout)
 }
 
 /// Run `cmd` with `sh -c`, feed `data` to its standard input, and wait
@@ -42,6 +45,7 @@ pub fn shell_write(cmd: &str, data: &[u8]) -> io::Result<()> {
         .spawn()?;
     let written = write_all_stdin(&mut child, data);
     let waited = child.wait();
+    stopped_by_signal()?;
     written?;
     waited?;
     Ok(())
@@ -50,7 +54,23 @@ pub fn shell_write(cmd: &str, data: &[u8]) -> io::Result<()> {
 /// Run `cmd` with `sh -c`, feed `data` to its standard input, and return
 /// its standard output and standard error together, in the order they were
 /// produced (the `cmd > tmpfile 2>&1` filter in command_shell).
+///
+/// A syntax error goes to standard error and is an error here. GNU ed fails
+/// then too, because the shell never got to create the file.
 pub fn shell_filter(cmd: &str, data: &[u8]) -> io::Result<Vec<u8>> {
+    // The shell reads the whole group before it runs any of it. So the empty
+    // line comes first, unless the command cannot be read.
+    let output = run_filter(&format!("{{ echo; {cmd}\n}}"), data)?;
+    match output.strip_prefix(b"\n") {
+        Some(rest) => Ok(rest.to_vec()),
+        None => {
+            io::stderr().write_all(&output)?;
+            Err(io::Error::other("syntax error"))
+        }
+    }
+}
+
+fn run_filter(cmd: &str, data: &[u8]) -> io::Result<Vec<u8>> {
     let path = std::env::temp_dir().join(format!(
         "ed-rs-filter-{}-{}",
         std::process::id(),
@@ -72,16 +92,23 @@ pub fn shell_filter(cmd: &str, data: &[u8]) -> io::Result<Vec<u8>> {
     let waited = child.wait();
     let bytes = std::fs::read(&path);
     let _ = std::fs::remove_file(&path);
+    stopped_by_signal()?;
     written?;
     waited?;
     bytes
 }
 
 /// Run `cmd` with `sh -c` with all three streams inherited and wait
-/// (system). Err only when the shell cannot be started.
+/// (system). Err only when the shell cannot be started. As with C system,
+/// Ctrl-C stops the command and is no signal to ed.
 pub fn shell_system(cmd: &str) -> io::Result<()> {
     sh(cmd).status()?;
+    signal::take_interrupt();
     Ok(())
+}
+
+fn stopped_by_signal() -> io::Result<()> {
+    signal::check().map_err(|_| io::Error::other("signal pending"))
 }
 
 fn write_all_stdin(child: &mut std::process::Child, data: &[u8]) -> io::Result<()> {

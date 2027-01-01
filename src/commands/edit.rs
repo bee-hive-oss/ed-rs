@@ -18,12 +18,15 @@ use super::ArmResult;
 /// count unless `ed.opts.silent`. Store its read-only result in
 /// `ed.read_only`. Then drop the undo snapshot (C reset_undo_state) so the
 /// read cannot be undone. Marks are already cleared by `load`.
-pub fn edit_file(ed: &mut Editor, _isglobal: bool) -> ArmResult {
+pub fn edit_file(ed: &mut Editor, isglobal: bool) -> ArmResult {
     super::args::unexpected_address(ed.addr_cnt)?;
     super::args::unexpected_command_suffix(ed)?;
     let name = crate::io::getname::get_filename(ed, false)?;
     ed.buffer.load(std::iter::empty::<String>());
     ed.cut.clear();
+    if isglobal {
+        ed.active.clear(); // The lines still to visit are gone.
+    }
     ed.bin = crate::io::read::BinaryState::default();
     if !name.is_empty() && !name.starts_with('!') {
         ed.def_filename.clone_from(&name);
@@ -87,5 +90,25 @@ mod tests {
         assert!(e.cut.is_empty());
         assert_eq!(e.buffer.lines(), ["x".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn edit_ends_a_global_command() {
+        let path = std::env::temp_dir().join(format!("ed-rs-edit-g-{}", std::process::id()));
+        std::fs::write(&path, b"x\ny\nz\n").unwrap();
+        let mut e = Editor::new(
+            Options::default(),
+            Box::new(std::io::Cursor::new("d\\\nw\n")),
+        );
+        e.buffer.load(["a", "a", "a"]);
+        e.opts.silent = true;
+        e.cmd = format!("/a/E {}\\\n", path.display());
+        assert_eq!(
+            crate::commands::global::arm(&mut e, false).unwrap(),
+            Status::Ok
+        );
+        // Once, not once for each "a": that took another line each time.
+        assert_eq!(std::fs::read(&path).unwrap(), b"x\ny\n");
+        let _ = std::fs::remove_file(path);
     }
 }

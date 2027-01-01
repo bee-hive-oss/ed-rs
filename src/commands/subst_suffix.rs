@@ -71,6 +71,9 @@ pub fn get_command_s_suffix(ed: &mut Editor) -> Result<SSuffix, CommandError> {
         }
     }
     if error || ed.bump() != Some('\n') {
+        // As in GNU ed, a repeated `s` uses what was read before the error.
+        ed.s_pflags = pflags;
+        ed.s_snum = snum;
         return Err(CommandError::InvalidCommandSuffix);
     }
     Ok(SSuffix { pflags, snum, ignore_case })

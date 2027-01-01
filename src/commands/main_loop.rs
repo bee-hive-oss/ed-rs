@@ -70,6 +70,9 @@ pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
             note_readonly(ed);
             continue;
         }
+        if status != Status::Quit as i32 && super::signal::any_pending() {
+            continue; // The command was cut short. The top of the loop says so.
+        }
         if status == Status::Quit as i32 {
             return err_status;
         }

@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+use super::search::nul_to_newline;
 use super::Regex;
 use crate::commands::CommandError;
 
@@ -35,7 +36,7 @@ pub fn line_replace(
     let mut matchno = 0i32;
     let mut notbol = false;
     let mut saw_empty = false;
-    while let Some(caps) = re.exec(rest, notbol) {
+    while let Some(caps) = re.exec(&nul_to_newline(rest), notbol) {
         let (so, eo) = caps[0].unwrap_or((0, 0));
         if global || { matchno += 1; matchno == snum } {
             changed = true;
