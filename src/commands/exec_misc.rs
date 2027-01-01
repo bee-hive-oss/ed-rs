@@ -6,12 +6,12 @@ use super::editor::Editor;
 use super::ArmResult;
 
 /// 'q' and 'Q': `args::unexpected_address`, `args::get_command_suffix`,
-/// then `quit::quit(force, ed.buffer.is_modified(), ed.warned)` with
+/// then `quit::quit(force, ed.buffer.is_modified(), ed.warned())` with
 /// `force` true for Q.
 pub fn arm_quit(ed: &mut Editor, force: bool) -> ArmResult {
     super::args::unexpected_address(ed.addr_cnt)?;
     super::args::get_command_suffix(ed)?;
-    Ok(super::quit::quit(force, ed.buffer.is_modified(), ed.warned))
+    Ok(super::quit::quit(force, ed.buffer.is_modified(), ed.warned()))
 }
 
 /// '=': `args::get_command_suffix`, then `equal::print_line_number`.

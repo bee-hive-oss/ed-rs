@@ -53,7 +53,7 @@ pub fn write_lines(ed: &mut Editor, _isglobal: bool, append: bool) -> ArmResult 
     )?;
     if written == len && !name.starts_with('!') {
         ed.buffer.set_modified(false);
-    } else if quit_q && ed.buffer.is_modified() && !ed.warned {
+    } else if quit_q && ed.buffer.is_modified() && !ed.warned() {
         return Ok(super::Status::Emod);
     }
     if quit {

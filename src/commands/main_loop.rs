@@ -19,9 +19,9 @@ use std::os::fd::AsFd;
 /// After Ok: if `ed.read_only` and modified, clear it and print
 /// "<def_filename>: warning: read-only file" to stderr. After Quit return
 /// the exit status. After any failure print "?" and a newline, set the
-/// exit status to 1 unless `loose` (or already set), set `ed.warned` to
-/// whether it was EMOD and if so set `ed.errmsg` to "Warning: buffer
-/// modified". If stdin is a regular file (C interactive() false; a pipe
+/// exit status to 1 unless `loose` (or already set). After EMOD remember in
+/// `ed.warned_text` which text the warning was for (else clear it) and set
+/// `ed.errmsg` to "Warning: buffer modified". If stdin is a regular file (C interactive() false; a pipe
 /// is not a regular file), print "script, line N: errmsg" when verbose and
 /// return (1 for Fatal, else the exit status). On Fatal when stdin is not
 /// a regular file, print errmsg when verbose and return 1.
@@ -77,8 +77,9 @@ pub fn main_loop(ed: &mut Editor, initial_error: bool, loose: bool) -> i32 {
         if !loose && err_status == 0 {
             err_status = 1;
         }
-        ed.warned = status == Status::Emod as i32;
-        if ed.warned {
+        ed.warned_text = None;
+        if status == Status::Emod as i32 {
+            ed.warned_text = Some(ed.text_hash());
             ed.errmsg = "Warning: buffer modified".to_string();
         }
         if stdin_is_regular_file() {
@@ -108,7 +109,7 @@ fn stdin_is_regular_file() -> bool {
 }
 
 fn end_of_input(ed: &Editor, loose: bool, err_status: &mut i32) -> i32 {
-    let status = super::quit::quit(false, ed.buffer.is_modified(), ed.warned);
+    let status = super::quit::quit(false, ed.buffer.is_modified(), ed.warned());
     if status == Status::Emod && !loose {
         *err_status = 2;
     }
