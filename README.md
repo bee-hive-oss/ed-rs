@@ -4,7 +4,7 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![243/243](https://img.shields.io/badge/official_suite-243%2F243-brightgreen)](SCOREBOARD.md)
 
-Part of [Bee Hive OSS](https://beehive-oss.pages.dev).
+Part of [Bee Hive OSS](https://beehiveoss.org).
 
 Clean-room Rust port of GNU `ed`, verified byte for byte against GNU `ed`.
 
