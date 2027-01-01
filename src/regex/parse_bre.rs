@@ -3,9 +3,9 @@
 
 #![allow(dead_code)]
 
-use super::ast::Node::{Alt, Any, Backref, Bol, Char, Concat, Empty, Eol, Group, Repeat, Set};
+use super::ast::Node::{Alt, Any, Backref, Bol, Char, Concat, Edge, Empty, Eol, Group, Repeat, Set};
 use super::ast::{Node, Program};
-use super::bre_escape::{classify_escape, BreEscape};
+use super::bre_escape::{classify_escape, gnu_escape, BreEscape};
 use super::class::parse_bracket;
 use super::interval::parse_interval;
 use super::RegexError::{self, *};
@@ -18,20 +18,21 @@ use super::RegexError::{self, *};
 /// `^` as an anchor only at the start of the pattern or after `\(` or `\|`,
 /// and `$` only at the end or before `\)` or `\|` (elsewhere they are
 /// literals); `*` first in the pattern or right after `\(` or `^` is a
-/// literal; and the GNU operators `\+`, `\?`, `\|`. A backslash before any
-/// other character is that character. `Node::Empty` stands for an empty
-/// branch. Classify every backslash pair with
-/// `bre_escape::classify_escape`.
+/// literal; the GNU operators `\+`, `\?`, `\|`; and the GNU escapes of
+/// `bre_escape::gnu_escape` (a `*` right after one of its anchors is a
+/// literal). A backslash before any other character is that character.
+/// `Node::Empty` stands for an empty branch. Classify every backslash pair
+/// with `bre_escape::classify_escape`.
 ///
 /// Errors: TrailingBackslash, UnmatchedParen, UnmatchedCloseParen,
 /// BadBackref (a number above the groups closed so far), BadRepeat, and
 /// whatever the bracket and interval parsers return.
-pub fn parse_bre(pattern: &str) -> Result<Program, RegexError> {
-    let mut p = P { c: pattern.chars().collect(), i: 0, nsub: 0, done: [false; 10] };
+pub fn parse_bre(pattern: &str, icase: bool) -> Result<Program, RegexError> {
+    let mut p = P { c: pattern.chars().collect(), i: 0, nsub: 0, done: [false; 10], icase };
     Ok(Program { root: p.alt(0)?, nsub: p.nsub })
 }
 
-struct P { c: Vec<char>, i: usize, nsub: usize, done: [bool; 10] }
+struct P { c: Vec<char>, i: usize, nsub: usize, done: [bool; 10], icase: bool }
 
 fn pack(mut xs: Vec<Node>, alt: bool) -> Node {
     if xs.len() <= 1 { return xs.pop().unwrap_or(Empty); }
@@ -59,32 +60,37 @@ impl P {
     fn eat2(&mut self, node: Node) -> Node { self.i += 2; node }
     fn alt(&mut self, depth: usize) -> Result<Node, RegexError> {
         let mut arms = Vec::new();
+        // A back reference cannot name a group of another branch.
+        let (before, mut all) = (self.done, self.done);
         loop {
+            self.done = before;
             arms.push(self.branch(depth)?);
+            for (all, done) in all.iter_mut().zip(self.done) { *all |= done; }
             if !matches!(self.peek()?, Some(BreEscape::Alt)) { break; }
             self.i += 2;
         }
+        self.done = all;
         Ok(pack(arms, true))
     }
 
     fn branch(&mut self, depth: usize) -> Result<Node, RegexError> {
         let mut nodes = Vec::new();
-        let mut after_bol = false;
+        let mut after_anchor = false;
         while self.i < self.c.len() {
             if self.c[self.i] == '$' && self.dollar(depth)? {
-                nodes.push(Eol); self.i += 1; after_bol = false; continue;
+                nodes.push(Eol); self.i += 1; after_anchor = false; continue;
             }
             let pk = self.peek()?;
             let stop = matches!(pk, Some(BreEscape::Alt))
                 || (depth > 0 && matches!(pk, Some(BreEscape::GroupClose)));
             if stop { break; }
             if nodes.is_empty() && self.c[self.i] == '^' {
-                nodes.push(Bol); self.i += 1; after_bol = true; continue;
+                nodes.push(Bol); self.i += 1; after_anchor = true; continue;
             }
-            let lit = nodes.is_empty() || after_bol;
+            let lit = nodes.is_empty() || after_anchor;
             let atom = self.atom(depth, lit)?;
-            nodes.push(self.quants(atom)?);
-            after_bol = false;
+            after_anchor = matches!(atom, Edge(_));
+            nodes.push(if after_anchor { atom } else { self.quants(atom)? });
         }
         Ok(pack(nodes, false))
     }
@@ -101,7 +107,7 @@ impl P {
         if ch == '*' { self.i += 1; return if star_lit { Ok(Char('*')) } else { Err(BadRepeat) }; }
         if ch == '.' { self.i += 1; return Ok(Any); }
         if ch == '[' {
-            let (set, next) = parse_bracket(&self.c, self.i + 1)?;
+            let (set, next) = parse_bracket(&self.c, self.i + 1, self.icase)?;
             self.i = next; return Ok(Set(set));
         }
         if ch != '\\' { self.i += 1; return Ok(Char(ch)); }
@@ -112,7 +118,7 @@ impl P {
             Some(BreEscape::Question) => self.eat2(Char('?')),
             Some(BreEscape::Interval) => return Err(BadRepeat),
             Some(BreEscape::Backref(n)) => self.eat2(Backref(n)),
-            Some(BreEscape::Literal(c)) => self.eat2(Char(c)),
+            Some(BreEscape::Literal(c)) => self.eat2(gnu_escape(c).unwrap_or(Char(c))),
             Some(BreEscape::Alt) | None => return Err(BadPattern),
         })
     }

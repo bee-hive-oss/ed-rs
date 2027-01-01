@@ -2,8 +2,9 @@
 
 #![allow(dead_code)]
 
-use super::ast::Node::{Alt, Any, Backref, Bol, Char, Concat, Empty, Eol, Group, Repeat, Set};
+use super::ast::Node::{Alt, Any, Backref, Bol, Char, Concat, Edge, Empty, Eol, Group, Repeat, Set};
 use super::ast::{Node, Program};
+use super::bre_escape::gnu_escape;
 use super::class::parse_bracket;
 use super::interval::parse_interval;
 use super::RegexError::{self, *};
@@ -14,17 +15,18 @@ use super::RegexError::{self, *};
 /// `class::parse_bracket`; `*`, `+`, `?`; `{m,n}` through
 /// `interval::parse_interval`; `( )` groups numbered by open paren; `|`
 /// alternation; `^` and `$` always anchors; `\1` to `\9` back references;
-/// and a backslash before any other character is that character.
+/// the GNU escapes of `bre_escape::gnu_escape`; and a backslash before any
+/// other character is that character.
 ///
 /// Errors: TrailingBackslash, UnmatchedParen, UnmatchedCloseParen,
 /// BadBackref, BadRepeat (a repeat operator with nothing before it), and
 /// whatever the bracket and interval parsers return.
-pub fn parse_ere(pattern: &str) -> Result<Program, RegexError> {
-    let mut p = P { c: pattern.chars().collect(), i: 0, nsub: 0, done: [false; 10] };
+pub fn parse_ere(pattern: &str, icase: bool) -> Result<Program, RegexError> {
+    let mut p = P { c: pattern.chars().collect(), i: 0, nsub: 0, done: [false; 10], icase };
     Ok(Program { root: p.alt(0)?, nsub: p.nsub })
 }
 
-struct P { c: Vec<char>, i: usize, nsub: usize, done: [bool; 10] }
+struct P { c: Vec<char>, i: usize, nsub: usize, done: [bool; 10], icase: bool }
 
 fn pack(mut xs: Vec<Node>, alt: bool) -> Node {
     if xs.len() <= 1 { return xs.pop().unwrap_or(Empty); }
@@ -37,16 +39,21 @@ fn rep(node: Node, min: u32, max: Option<u32>) -> Node {
 
 fn quantifier(ch: char) -> bool { matches!(ch, '*' | '+' | '?' | '{') }
 
-fn can_repeat(node: &Node) -> bool { !matches!(node, Bol | Eol | Empty) }
+fn can_repeat(node: &Node) -> bool { !matches!(node, Bol | Eol | Edge(_) | Empty) }
 
 impl P {
     fn alt(&mut self, depth: usize) -> Result<Node, RegexError> {
         let mut arms = Vec::new();
+        // A back reference cannot name a group of another branch.
+        let (before, mut all) = (self.done, self.done);
         loop {
+            self.done = before;
             arms.push(self.branch(depth)?);
+            for (all, done) in all.iter_mut().zip(self.done) { *all |= done; }
             if self.i >= self.c.len() || self.c[self.i] != '|' { break; }
             self.i += 1;
         }
+        self.done = all;
         Ok(pack(arms, true))
     }
 
@@ -84,7 +91,7 @@ impl P {
         if ch == '(' { return self.group(depth); }
         if ch == '.' { self.i += 1; return Ok(Any); }
         if ch == '[' {
-            let (set, next) = parse_bracket(&self.c, self.i + 1)?;
+            let (set, next) = parse_bracket(&self.c, self.i + 1, self.icase)?;
             self.i = next;
             return Ok(Set(set));
         }
@@ -95,7 +102,7 @@ impl P {
                 if !self.done[k] { return Err(BadBackref); }
                 return Ok(Backref(k));
             }
-            return Ok(Char(n));
+            return Ok(gnu_escape(n).unwrap_or(Char(n)));
         }
         self.i += 1;
         Ok(Char(ch))
@@ -125,7 +132,7 @@ mod tests {
     use super::{parse_ere, Alt, BadBackref, BadRepeat, Concat, Group, Repeat, TrailingBackslash, UnmatchedParen};
 
     fn root(pat: &str) -> super::Node {
-        parse_ere(pat).unwrap_or_else(|e| panic!("{pat}: {e:?}")).root
+        parse_ere(pat, false).unwrap_or_else(|e| panic!("{pat}: {e:?}")).root
     }
 
     #[test]
@@ -137,11 +144,13 @@ mod tests {
         assert!(matches!(root("(a)*"), Repeat { .. }));
         assert!(matches!(root("()"), Group(_, 1)));
         assert!(matches!(root("^a$"), Concat(_)));
-        assert_eq!(parse_ere("(a)\\1").unwrap().nsub, 1);
-        assert_eq!(parse_ere("*").unwrap_err(), BadRepeat);
-        assert_eq!(parse_ere("a|+").unwrap_err(), BadRepeat);
-        assert_eq!(parse_ere("(").unwrap_err(), UnmatchedParen);
-        assert_eq!(parse_ere("\\").unwrap_err(), TrailingBackslash);
-        assert_eq!(parse_ere("\\1").unwrap_err(), BadBackref);
+        assert_eq!(parse_ere("(a)\\1", false).unwrap().nsub, 1);
+        assert_eq!(parse_ere("*", false).unwrap_err(), BadRepeat);
+        assert_eq!(parse_ere("a|+", false).unwrap_err(), BadRepeat);
+        assert_eq!(parse_ere("(", false).unwrap_err(), UnmatchedParen);
+        assert_eq!(parse_ere("\\", false).unwrap_err(), TrailingBackslash);
+        assert_eq!(parse_ere("\\1", false).unwrap_err(), BadBackref);
+        assert_eq!(parse_ere("(a)|\\1", false).unwrap_err(), BadBackref);
+        assert!(parse_ere("((a)|b)\\2", false).is_ok());
     }
 }
