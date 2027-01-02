@@ -63,6 +63,7 @@ Coverage columns added 2026-11-26. New rows include C lines %, C branches %, Rus
 | 2026-12-26 22:57 | `213ab42` | 142 pass | clean | RED | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #234 merged Dec 26: Build GNU ed 1.22.6 from its tarball in the Containerfile |
 | 2026-12-27 08:43 | `33b6dbc` | 142 pass | clean | green | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #235 merged Dec 27: Check the GNU ed version and allow a GNU_ED path in check.sh |
 | 2026-12-31 22:42 | `f0d5085` | 142 pass | clean | green | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #241 merged Dec 31: Point Bee Hive OSS link to beehiveoss.org |
+| 2027-01-01 13:46 | `4f8bc89` | 142 pass | clean | green | 20/20 | 243/243 | 84.2% | 67.4% | 76.7% | 63.1% | PR #243 merged Jan 1: Add GPL-3.0-or-later license to [site] in repo-index.toml |
 
 ## Upstream C bugs fixed
 
